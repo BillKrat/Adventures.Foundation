@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Adventures.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +15,12 @@ namespace Adventures.WebApi;
 public sealed record StartupSection(string Path, Func<HttpContext, CancellationToken, Task<object?>> ReadAsync);
 
 /// <summary>The start-up answer: each part keyed by the route it stands in for.</summary>
-public sealed record StartupAnswers(IReadOnlyDictionary<string, object?> Answers);
+public sealed record StartupAnswers(IReadOnlyDictionary<string, object?> Answers)
+{
+    /// <summary>False when a part was left out: such an answer is for this request only. Not part of what is sent.</summary>
+    [JsonIgnore]
+    public bool Complete { get; init; } = true;
+}
 
 /// <summary>
 /// Reads every registered part, one after another (they share the request's services). A part that fails is left out and logged: the page then asks that
@@ -26,6 +32,7 @@ public sealed partial class StartupReader(IEnumerable<StartupSection> sections, 
     {
         ArgumentNullException.ThrowIfNull(context);
         var answers = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var complete = true;
         foreach (var section in sections)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -35,11 +42,12 @@ public sealed partial class StartupReader(IEnumerable<StartupSection> sections, 
             }
             catch (Exception ex) when (ex is not TenantRequiredException && !cancellationToken.IsCancellationRequested)
             {
+                complete = false;
                 LogLeftOut(logger, ex, section.Path);
             }
         }
 
-        return new StartupAnswers(answers);
+        return new StartupAnswers(answers) { Complete = complete };
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Start-up: the answer for {Path} could not be read and was left out; the page asks the route itself.")]

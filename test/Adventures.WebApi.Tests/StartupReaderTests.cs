@@ -49,6 +49,28 @@ public sealed class StartupReaderTests
     }
 
     [Fact]
+    public async Task TheAnswerSaysWhetherAnyPartWasLeftOut_SoAPartialOneIsNeverRemembered()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddStartup();
+        services.AddStartupSection("/api/public/fine", (_, _) => Task.FromResult<object?>("fine"));
+        var whole = await Whole(services);
+        services.AddStartupSection("/api/public/broken", (_, _) => throw new InvalidOperationException("store down"));
+        var partial = await Whole(services);
+
+        Assert.True(whole.Complete);
+        Assert.False(partial.Complete);
+
+        static async Task<StartupAnswers> Whole(IServiceCollection services)
+        {
+            var scope = services.BuildServiceProvider().CreateScope();
+            var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            return await scope.ServiceProvider.GetRequiredService<StartupReader>().ReadAsync(context, CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task APartThatFailsIsLeftOut_AndTheOthersStillAnswer()
     {
         var answers = await ReadAsync(s =>

@@ -85,6 +85,17 @@ public sealed class PublicContentCacheTests
     }
 
     [Fact]
+    public async Task AValueTheCallerWillNotVouchForIsHandedOverButNotKept()
+    {
+        var cache = Cache();
+
+        Assert.Equal("read 1", await cache.GetAsync("tenant-a", "startup", Read, _ => false));
+
+        Assert.Equal("read 2", await cache.GetAsync("tenant-a", "startup", Read, _ => true));
+        Assert.Equal("read 2", await cache.GetAsync("tenant-a", "startup", Read, _ => true));
+    }
+
+    [Fact]
     public async Task AFailedReadIsNotKept()
     {
         var cache = Cache();
