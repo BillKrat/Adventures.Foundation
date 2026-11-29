@@ -43,6 +43,8 @@ internal static class AppPlatformServices
                 .AddIdentityControllers()
                 .AddToolsControllers()
                 .AddApplicationPart(typeof(RuntimeController).Assembly);
+            services.AddStartupSection("/api/runtime", (context, _) =>
+                Task.FromResult<object?>(RuntimeController.Read(context.RequestServices.GetRequiredService<IConfiguration>())));
             // The read-only schema browser routes a site publishes for the browser applications: off unless Browser:Enabled.
             if (configuration.GetValue<bool>("Browser:Enabled"))
             {

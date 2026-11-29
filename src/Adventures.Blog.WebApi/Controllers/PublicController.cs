@@ -1,4 +1,5 @@
 // Assessed 2026-10-24 17:37 CT (Claude): automated scan for secrets, injection and unsafe patterns - no finding in this file. See docs/artifacts/Claude-2026-10-24-security-practices-patterns-review.md (ai-research-blog).
+using System.Security.Claims;
 using Adventures.WebApi;
 using Adventures.Entities;
 using Adventures.Security;
@@ -20,8 +21,10 @@ namespace Adventures.Blog.WebApi;
 public sealed class PublicController(IPublicContent content, IRightsAuthorizer rights) : ControllerBase
 {
     /// <summary>True only for a signed-in administrator: the one condition under which drafts are returned.</summary>
-    private async Task<bool> SeesDraftsAsync() =>
-        User.Identity?.IsAuthenticated == true && await rights.IsAllowedAsync(User, Rights.PostsRead);
+    private Task<bool> SeesDraftsAsync() => SeesDraftsAsync(User, rights);
+
+    internal static async Task<bool> SeesDraftsAsync(ClaimsPrincipal user, IRightsAuthorizer rights) =>
+        user.Identity?.IsAuthenticated == true && await rights.IsAllowedAsync(user, Rights.PostsRead);
 
     /// <summary>Published posts, newest first (an administrator also sees drafts); optionally those in one category or carrying one tag.</summary>
     [HttpGet("posts")]

@@ -1,0 +1,77 @@
+using Adventures.Entities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Adventures.WebApi.Tests;
+
+/// <summary>
+/// The one start-up answer: what a page would otherwise ask for in many requests, keyed by the route each part stands in for. A part that cannot be read is
+/// left out (the page then asks its route, which fails visibly); it never takes the other parts with it.
+/// </summary>
+public sealed class StartupReaderTests
+{
+    private static Task<IReadOnlyDictionary<string, object?>> ReadAsync(Action<IServiceCollection> register, CancellationToken cancellationToken = default)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddStartup();
+        register(services);
+        var provider = services.BuildServiceProvider();
+        var scope = provider.CreateScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        return Read(scope.ServiceProvider.GetRequiredService<StartupReader>(), context, cancellationToken);
+
+        static async Task<IReadOnlyDictionary<string, object?>> Read(StartupReader reader, HttpContext context, CancellationToken ct) => (await reader.ReadAsync(context, ct)).Answers;
+    }
+
+    [Fact]
+    public async Task EveryPartIsKeyedByTheRouteItStandsInFor()
+    {
+        var answers = await ReadAsync(s =>
+        {
+            s.AddStartupSection("/api/public/one", (_, _) => Task.FromResult<object?>("first"));
+            s.AddStartupSection("/api/public/two", (_, _) => Task.FromResult<object?>(2));
+        });
+
+        Assert.Equal("first", answers["/api/public/one"]);
+        Assert.Equal(2, answers["/api/public/two"]);
+    }
+
+    [Fact]
+    public async Task AnAnswerOfNothingIsKept_ItMeansTheRouteWouldAnswerNoContent()
+    {
+        var answers = await ReadAsync(s => s.AddStartupSection("/api/public/home", (_, _) => Task.FromResult<object?>(null)));
+
+        Assert.True(answers.ContainsKey("/api/public/home"));
+        Assert.Null(answers["/api/public/home"]);
+    }
+
+    [Fact]
+    public async Task APartThatFailsIsLeftOut_AndTheOthersStillAnswer()
+    {
+        var answers = await ReadAsync(s =>
+        {
+            s.AddStartupSection("/api/public/broken", (_, _) => throw new InvalidOperationException("store down"));
+            s.AddStartupSection("/api/public/missing", (c, _) => Task.FromResult<object?>(c.RequestServices.GetRequiredService<IFormatProvider>()));
+            s.AddStartupSection("/api/public/fine", (_, _) => Task.FromResult<object?>("fine"));
+        });
+
+        Assert.Equal(["/api/public/fine"], answers.Keys);
+    }
+
+    [Fact]
+    public async Task AnAddressWithNoTenantIsNotSwallowed_TheRequestIsRefusedAsEveryRouteWouldBe() =>
+        await Assert.ThrowsAsync<TenantRequiredException>(() => ReadAsync(s => s.AddStartupSection("/api/public/menu", (_, _) => throw new TenantRequiredException())));
+
+    [Fact]
+    public async Task AVisitorWhoLeftStopsTheRead()
+    {
+        using var left = new CancellationTokenSource();
+        await left.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ReadAsync(s => s.AddStartupSection("/api/public/menu", (_, ct) => Task.FromCanceled<object?>(ct)), left.Token));
+    }
+}

@@ -21,6 +21,8 @@ public static class BlogServiceCollectionExtensions
         services.AddScoped<IPostBll, PostBll>();
         services.AddScoped<IContentAuthoring, ContentAuthoring>();
         services.AddScoped<IPublicContent, PublicContent>();
+        // Public reads are remembered per tenant only when the host also says what the tenant is (IPublicContentTenant).
+        services.TryAddSingleton<PublicContentCache>();
         services.TryAddSingleton<SiteOptions>();
         services.AddScoped<ISiteSettings, SiteSettings>();
         services.AddScoped<IContentExporter, ContentExporter>();

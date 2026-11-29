@@ -23,6 +23,7 @@ public static class BlogWebApiExtensions
         builder.Services.AddBlogAdminMenu();
         builder.Services.AddAdminMenuCore();
         builder.Services.AddSingleton<IServerTextSource, AdminMenuTextSource>();
+        builder.Services.AddBlogStartupSections();
 
         return builder.AddApplicationPart(typeof(BlogWebApiExtensions).Assembly);
     }

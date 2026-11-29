@@ -37,6 +37,8 @@ internal static class AppPipeline
 
         // After the exception handler and the rate limiter, before authentication: a host that matches no tenant never reaches the controllers when enforcement is on.
         app.UseTenancy();
+        // A write through any route makes the server forget the public content it remembered.
+        app.UsePublicContentInvalidation();
 
         if (app.Environment.IsDevelopment())
         {

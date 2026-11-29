@@ -14,6 +14,12 @@ namespace Adventures.Blog.Tests;
 public sealed class PublicContentTests : IAsyncLifetime
 {
     private IServiceProvider _services = null!;
+    private readonly RememberedTenant _tenant = new();
+
+    private sealed class RememberedTenant : IPublicContentTenant
+    {
+        public string Key { get; set; } = "tenant-a";
+    }
     private IPublicContent _public = null!;
     private IContentAuthoring _authoring = null!;
     private IPostBll _postBll = null!;
@@ -67,6 +73,54 @@ public sealed class PublicContentTests : IAsyncLifetime
         var draft = await _authoring.CreateDraftAsync("Claude", new DraftPost(title, Content: content, Categories: categories, Tags: tags));
         await _postBll.PublishAsync(draft.Id);
         return draft.Id;
+    }
+
+    private PublicContent Remembering(PublicContentCache cache) =>
+        new(_services.GetRequiredService<IEntityPresenter<Post>>(), _pages, cache: cache, tenant: _tenant);
+
+    [Fact]
+    public async Task WithACache_AVisitorReadIsRememberedUntilSomethingInvalidatesIt()
+    {
+        var cache = new PublicContentCache();
+        var remembering = Remembering(cache);
+        await PublishedPostAsync("First");
+        Assert.Equal(1, (await remembering.ListPostsAsync(1, 10, null, null)).Total);
+
+        await PublishedPostAsync("Second");
+
+        Assert.Equal(1, (await remembering.ListPostsAsync(1, 10, null, null)).Total);
+        Assert.Null(await remembering.GetPostAsync("second"));
+        cache.Invalidate();
+        Assert.Equal(2, (await remembering.ListPostsAsync(1, 10, null, null)).Total);
+        Assert.NotNull(await remembering.GetPostAsync("second"));
+    }
+
+    [Fact]
+    public async Task WithACache_AnAdministratorReadIsNeverRememberedAndNeverShownToAVisitor()
+    {
+        var remembering = Remembering(new PublicContentCache());
+        await _authoring.CreateDraftAsync("Claude", new DraftPost("Unpublished", Content: "body"));
+
+        Assert.Equal(1, (await remembering.ListPostsAsync(1, 10, null, null, includeDrafts: true)).Total);
+        Assert.Equal(0, (await remembering.ListPostsAsync(1, 10, null, null)).Total);
+
+        await _authoring.CreateDraftAsync("Claude", new DraftPost("Unpublished too", Content: "body"));
+
+        Assert.Equal(2, (await remembering.ListPostsAsync(1, 10, null, null, includeDrafts: true)).Total);
+        Assert.Null(await remembering.GetPostAsync("unpublished"));
+    }
+
+    [Fact]
+    public async Task WithACache_AnotherTenantNeverGetsWhatWasRememberedForThisOne()
+    {
+        var remembering = Remembering(new PublicContentCache());
+        await PublishedPostAsync("First");
+        Assert.Equal(1, (await remembering.ListPostsAsync(1, 10, null, null)).Total);
+        await PublishedPostAsync("Second");
+
+        _tenant.Key = "tenant-b";
+
+        Assert.Equal(2, (await remembering.ListPostsAsync(1, 10, null, null)).Total);
     }
 
     [Fact]

@@ -26,6 +26,9 @@ public sealed partial class TenantCorsPolicyProvider(
     TenantCacheInvalidator? invalidator = null) : ICorsPolicyProvider
 {
     private const string CacheKey = "tenant-cors-origins";
+
+    /// <summary>The longest a browser will remember the answer (Chromium caps it here).</summary>
+    private static readonly TimeSpan PreflightMaxAge = TimeSpan.FromHours(2);
     private static readonly string[] TemporarySuffixes = [".atempurl.com", ".dtempurl.com", ".ftempurl.com"];
 
     [GeneratedRegex(@"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")]
@@ -45,6 +48,8 @@ public sealed partial class TenantCorsPolicyProvider(
             .AllowAnyHeader()
             .AllowAnyMethod()
             .WithExposedHeaders(CorrelationIdMiddleware.HeaderName)
+            // without this a browser asks permission again after a few seconds, doubling every signed-in call; the real request is still checked every time
+            .SetPreflightMaxAge(PreflightMaxAge)
             .Build();
     }
 

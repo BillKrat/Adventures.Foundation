@@ -16,5 +16,7 @@ public sealed record RuntimeInfo(bool LiveData);
 public sealed class RuntimeController(IConfiguration configuration) : ControllerBase
 {
     [HttpGet]
-    public ActionResult<RuntimeInfo> Get() => Ok(new RuntimeInfo(configuration["LiveData:Active"] == "true"));
+    public ActionResult<RuntimeInfo> Get() => Ok(Read(configuration));
+
+    internal static RuntimeInfo Read(IConfiguration configuration) => new(configuration["LiveData:Active"] == "true");
 }

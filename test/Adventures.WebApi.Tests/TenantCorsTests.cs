@@ -51,6 +51,14 @@ public sealed class TenantCorsTests
     }
 
     [Fact]
+    public async Task TheBrowserMayRememberAPermissionForTwoHours_SoASignedInPageDoesNotAskBeforeEveryCall()
+    {
+        var policy = await Provider(new FakeHosts("example.com")).GetPolicyAsync(new DefaultHttpContext(), "Angular");
+
+        Assert.Equal(TimeSpan.FromHours(2), policy!.PreflightMaxAge);
+    }
+
+    [Fact]
     public async Task ARegisteredDomain_AllowsItsHttpsOrigin_AndItsWwwHost()
     {
         var provider = Provider(new FakeHosts("example.com"));

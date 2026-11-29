@@ -64,6 +64,8 @@ internal static class AppEntityServices
         services.AddTenancy(configuration, isDevelopment);
         // T2: posts, pages, categories, tags, comments, collaboration items and site settings live in the request tenant's own graph; every tenant is equal and a host with no tenant sees none of it.
         services.AddScoped<IGraphScope, RequestGraphScope>();
+        // Public reads are remembered per tenant, keyed exactly as the store separates tenants.
+        services.AddScoped<IPublicContentTenant, PublicContentTenant>();
         // T3b: the people screen shows and changes only members of the request tenant; sign-in and the profile keep the plain, global IUserBll.
         services.AddScoped<ITenantContext, RequestGraphScope>();
         services.AddNQuadUserMembership();

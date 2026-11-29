@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Adventures.Blog;
 using Adventures.Entities;
 using Adventures.MEF;
@@ -64,15 +65,21 @@ public sealed class PublicWidgetsController(IWidgetPlacements placements, IRight
             return NotFound();
         }
 
+        return Ok(await ShownAsync(placements, authorizer, User, zone, cancellationToken));
+    }
+
+    internal static async Task<IReadOnlyList<RenderedWidget>> ShownAsync(
+        IWidgetPlacements placements, IRightsAuthorizer authorizer, ClaimsPrincipal user, string zone, CancellationToken cancellationToken)
+    {
         var shown = new List<RenderedWidget>();
         foreach (var widget in await placements.RenderZoneAsync(zone, cancellationToken))
         {
-            if (widget.RequiredRight is null || await authorizer.IsAllowedAsync(User, widget.RequiredRight, cancellationToken))
+            if (widget.RequiredRight is null || await authorizer.IsAllowedAsync(user, widget.RequiredRight, cancellationToken))
             {
                 shown.Add(widget);
             }
         }
 
-        return Ok(shown);
+        return shown;
     }
 }

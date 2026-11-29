@@ -36,17 +36,23 @@ public sealed class SetupController(
 
     private string SiteDomain => FirstRunSite.SiteDomainOf(Host);
 
+    private Task<bool> NeedsSetupAsync(CancellationToken cancellationToken) => NeedsSetupAsync(Request.Host.Host, resolver, tenants, cancellationToken);
+
     /// <summary>True when this host is a real name, reaches no tenant and there is a site to attach it to.</summary>
-    private async Task<bool> NeedsSetupAsync(CancellationToken cancellationToken) =>
-        TenantHosts.IsRealName(SiteDomain)
-        && (await resolver.ResolveAsync(Request.Host.Host, null, cancellationToken).ConfigureAwait(false)).Id is null
+    private static async Task<bool> NeedsSetupAsync(string host, ITenantResolver resolver, ITenantAliasEditor tenants, CancellationToken cancellationToken) =>
+        TenantHosts.IsRealName(FirstRunSite.SiteDomainOf(TenantHosts.Normalize(host)))
+        && (await resolver.ResolveAsync(host, null, cancellationToken).ConfigureAwait(false)).Id is null
         && (await tenants.ListAsync(cancellationToken).ConfigureAwait(false)).Count > 0;
+
+    /// <summary>What the status route answers for a host; the start-up answer gives the same.</summary>
+    internal static async Task<SetupStatus> StatusOfAsync(string host, ITenantResolver resolver, ITenantAliasEditor tenants, CancellationToken cancellationToken) =>
+        new(TenantHosts.Normalize(host), await NeedsSetupAsync(host, resolver, tenants, cancellationToken).ConfigureAwait(false));
 
     /// <summary>Whether this host needs setting up. Names no site.</summary>
     [HttpGet("status")]
     [AllowAnonymous]
     public async Task<IActionResult> Status(CancellationToken cancellationToken) =>
-        Ok(new SetupStatus(Host, await NeedsSetupAsync(cancellationToken).ConfigureAwait(false)));
+        Ok(await StatusOfAsync(Request.Host.Host, resolver, tenants, cancellationToken).ConfigureAwait(false));
 
     /// <summary>Signs a platform administrator in to a site they administer, for setup only. Every failure is the same 401.</summary>
     [HttpPost("token")]

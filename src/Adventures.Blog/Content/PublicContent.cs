@@ -51,7 +51,9 @@ public interface IPublicContent
 }
 
 /// <summary>Implementation of <see cref="IPublicContent"/> over the ordinary presenters (so display names resolve the same way as in the admin), filtered to what is published (or, for an administrator, also the drafts).</summary>
-public sealed class PublicContent(IEntityPresenter<Post> posts, IEntityPresenter<Page> pages, IHtmlContentSanitizer? sanitizer = null) : IPublicContent
+public sealed class PublicContent(
+    IEntityPresenter<Post> posts, IEntityPresenter<Page> pages, IHtmlContentSanitizer? sanitizer = null,
+    PublicContentCache? cache = null, IPublicContentTenant? tenant = null) : IPublicContent
 {
     public const int MaxPageSize = 50;
 
@@ -124,7 +126,17 @@ public sealed class PublicContent(IEntityPresenter<Post> posts, IEntityPresenter
 
     private sealed record PageRow(string Id, PublicPage Page, string? ParentId, int SortOrder, bool ShowInList, bool IsFront);
 
-    private async Task<IReadOnlyList<PostRow>> VisiblePostsAsync(bool includeDrafts, CancellationToken cancellationToken)
+    /// <summary>A visitor's view is remembered per tenant (see <see cref="PublicContentCache"/>); an administrator's view, with drafts, always comes from the store.</summary>
+    private Task<IReadOnlyList<T>> RememberedAsync<T>(string kind, bool includeDrafts, Func<Task<IReadOnlyList<T>>> read) =>
+        includeDrafts || cache is null || tenant is null ? read() : cache.GetAsync(tenant.Key, kind, read);
+
+    private Task<IReadOnlyList<PostRow>> VisiblePostsAsync(bool includeDrafts, CancellationToken cancellationToken) =>
+        RememberedAsync("posts", includeDrafts, () => ReadPostsAsync(includeDrafts, cancellationToken));
+
+    private Task<IReadOnlyList<PageRow>> VisiblePagesAsync(bool includeDrafts, CancellationToken cancellationToken) =>
+        RememberedAsync("pages", includeDrafts, () => ReadPagesAsync(includeDrafts, cancellationToken));
+
+    private async Task<IReadOnlyList<PostRow>> ReadPostsAsync(bool includeDrafts, CancellationToken cancellationToken)
     {
         var sanitize = await ContentFormats.SanitizerAsync(sanitizer, cancellationToken).ConfigureAwait(false) ?? HtmlContent.Sanitize;
         var rows = await AllRowsAsync(posts, "DatePublished", descending: true, cancellationToken).ConfigureAwait(false);
@@ -152,7 +164,7 @@ public sealed class PublicContent(IEntityPresenter<Post> posts, IEntityPresenter
             .ToList();
     }
 
-    private async Task<IReadOnlyList<PageRow>> VisiblePagesAsync(bool includeDrafts, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<PageRow>> ReadPagesAsync(bool includeDrafts, CancellationToken cancellationToken)
     {
         var sanitize = await ContentFormats.SanitizerAsync(sanitizer, cancellationToken).ConfigureAwait(false) ?? HtmlContent.Sanitize;
         var rows = await AllRowsAsync(pages, "SortOrder", descending: false, cancellationToken).ConfigureAwait(false);

@@ -1,3 +1,5 @@
+using Adventures.Entities;
+using Adventures.WebApi;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -14,6 +16,13 @@ public static class IdentityWebApiExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddIdentityAdminMenu();
+        builder.Services.AddStartup();
+        builder.Services.AddStartupSection("/api/setup/status", async (context, ct) =>
+            await SetupController.StatusOfAsync(
+                context.Request.Host.Host,
+                context.RequestServices.GetRequiredService<ITenantResolver>(),
+                context.RequestServices.GetRequiredService<ITenantAliasEditor>(),
+                ct));
         return builder.AddApplicationPart(typeof(IdentityWebApiExtensions).Assembly);
     }
 
