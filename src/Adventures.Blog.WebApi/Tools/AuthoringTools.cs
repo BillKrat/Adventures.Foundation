@@ -2,7 +2,7 @@ using Adventures.Tools;
 
 namespace Adventures.Blog.WebApi;
 
-/// <summary>The drafts-only authoring surface (<see cref="AuthoringController"/>) described as tools: posts, their conversation, categories and tags.</summary>
+/// <summary>The drafts-only authoring surface (<see cref="AuthoringController"/>) described as tools: posts, their conversation, pages, categories and tags.</summary>
 public static class AuthoringTools
 {
     public const string Scope = AuthoringController.RequiredScope;
@@ -66,6 +66,38 @@ public static class AuthoringTools
             "Adds a plain comment (an answer, a question, a note) to the conversation under one of the authoring account's own posts. It can never record a decision: the human does that.",
             """{ "type": "object", "properties": { "id": { "type": "string", "description": "The post id from list_my_posts." }, "text": { "type": "string", "description": "Markdown, up to 8000 characters." } }, "required": ["id", "text"] }""",
             Scope, "POST", "api/author/posts/{id}/comments"),
+        new AppTool(
+            "list_my_pages",
+            "The pages the authoring account has written (id, title, slug, whether published, whether in the menu).",
+            """{ "type": "object", "properties": {} }""",
+            Scope, "GET", "api/author/pages"),
+        new AppTool(
+            "create_draft_page",
+            "Creates a page as a DRAFT under the authoring account. It can never publish: an administrator reviews and publishes in the admin. Content is Markdown. The page stays out of the menu unless showInList is true.",
+            """
+            { "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "content": { "type": "string", "description": "The page body in Markdown." },
+                "description": { "type": "string" },
+                "slug": { "type": "string", "description": "Optional URL slug; made from the title when omitted. Refused when another page has it." },
+                "parent": { "type": "string", "description": "Optional slug of the page to put this one under." },
+                "showInList": { "type": "boolean", "description": "Show in the menu; false when omitted." } },
+              "required": ["title"] }
+            """,
+            Scope, "POST", "api/author/pages"),
+        new AppTool(
+            "update_draft_page",
+            "Revises one of the authoring account's own pages while it is still a draft; only the fields given change. A published page, or someone else's, is refused.",
+            """
+            { "type": "object",
+              "properties": {
+                "id": { "type": "string", "description": "The page id from list_my_pages or create_draft_page." },
+                "title": { "type": "string" }, "content": { "type": "string" }, "description": { "type": "string" }, "slug": { "type": "string" },
+                "parent": { "type": "string" }, "showInList": { "type": "boolean" } },
+              "required": ["id", "title"] }
+            """,
+            Scope, "PUT", "api/author/pages/{id}"),
         new AppTool(
             "list_categories",
             "Every category (id and name).",

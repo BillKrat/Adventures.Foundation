@@ -20,6 +20,7 @@ public static class BlogServiceCollectionExtensions
         services.AddScoped<IPageBll, PageBll>();
         services.AddScoped<IPostBll, PostBll>();
         services.AddScoped<IContentAuthoring, ContentAuthoring>();
+        services.AddScoped<IPageAuthoring, PageAuthoring>();
         services.AddScoped<IPublicContent, PublicContent>();
         // Public reads are remembered per tenant only when the host also says what the tenant is (IPublicContentTenant).
         services.TryAddSingleton<PublicContentCache>();

@@ -13,7 +13,7 @@ public sealed class McpGatewayOptions
 
     public string ServerVersion { get; set; } = "1.1.0";
 
-    public string Instructions { get; set; } = "Diagnostics (read-only): start with recent_exceptions or exception_signatures, then diagnose_request with a correlation id. Authoring (drafts only): create_draft_post and update_draft_post write Markdown drafts that an administrator publishes.";
+    public string Instructions { get; set; } = "Diagnostics (read-only): start with recent_exceptions or exception_signatures, then diagnose_request with a correlation id. Authoring (drafts only): create_draft_post, update_draft_post, create_draft_page and update_draft_page write Markdown drafts that an administrator publishes.";
 
     /// <summary>Scopes beyond the shared <see cref="Scopes.ContentDraft"/> and <see cref="Scopes.DiagnosticsRead"/> and the scopes of the registered <see cref="IMcpOnlyTool"/> tools (those are found from the registry).</summary>
     public IReadOnlyList<string> AdditionalScopes { get; set; } = [];
