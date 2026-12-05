@@ -149,6 +149,18 @@ public static class Triage
             return ("Needs attention", "A browser-side error.");
         }
 
+        // Before the timeout rule: a statement's text may well mention a timeout.
+        var slowQuery = occurrence.ExceptionType.EndsWith("SlowQueryException", StringComparison.Ordinal);
+        if (slowQuery || occurrence.ExceptionType.EndsWith("SlowRequestException", StringComparison.Ordinal))
+        {
+            findings.Add(new TriageFinding(
+                "Likely cause",
+                "Nothing failed: this took longer than its performance limit (configuration section Performance). The stack field holds the time, the size of the answer and each database command with how often it ran and how long it took.",
+                "warning"));
+            next.Add("Take the statement with the most time: if it ran once and was slow, it likely needs an index (check with EXPLAIN ANALYZE); if it ran many times, fetch the data in fewer calls. If the time is normal for that much data, raise the limit.");
+            return ("Slow", slowQuery ? "A slow database command." : "A slow request.");
+        }
+
         if (occurrence.ExceptionType.Contains("TaskCanceled", StringComparison.Ordinal) || text.Contains("Timeout", StringComparison.OrdinalIgnoreCase))
         {
             findings.Add(new TriageFinding("Likely cause", "A call took longer than its limit (a slow or unreachable dependency).", "warning"));

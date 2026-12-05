@@ -6,7 +6,7 @@ using Serilog;
 
 namespace Adventures.WebApi;
 
-/// <summary>The front half of every host's request pipeline, in one place (moved from the API host, R1 of the host reuse review): trusted proxies, correlation id, security headers, request logging, https redirect that spares "/", CORS, rate limiter, the one exception handler.</summary>
+/// <summary>The front half of every host's request pipeline, in one place (moved from the API host, R1 of the host reuse review): trusted proxies, correlation id, security headers, request logging, https redirect that spares "/", CORS, rate limiter, request timing, the one exception handler.</summary>
 public static class HostPipeline
 {
     /// <summary>Applies the shared preamble. Call it first; a host then adds its own tenancy, authentication and endpoints after it.</summary>
@@ -41,6 +41,9 @@ public static class HostPipeline
         }
 
         app.UseRateLimiter();
+
+        // Times everything from here in; a request over its limit is noted in the exception log (see RequestPerformanceMiddleware, section Performance).
+        app.UseMiddleware<RequestPerformanceMiddleware>();
 
         // One handler in every environment, so what a developer sees is what production does: the full exception goes to the log file and the exception log,
         // the client gets a shielded body with a reference (see UnhandledExceptionHandler). A visitor who left is not a failure (see AbandonedRequests).

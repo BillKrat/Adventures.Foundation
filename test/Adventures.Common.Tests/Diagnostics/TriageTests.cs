@@ -47,6 +47,21 @@ public sealed class TriageTests
         Assert.DoesNotContain(result.Findings, f => f.Title == "Rule");
     }
 
+    [Theory]
+    [InlineData("Adventures.WebApi.SlowRequestException", "Slow request GET /api/posts: 900 ms, limit 500 ms", "A slow request")]
+    [InlineData("Adventures.WebApi.SlowQueryException", "Slow query in GET /api/posts: 350 ms, limit 200 ms: SELECT CommandTimeout FROM t", "A slow database command")]
+    public async Task ASlowOperation_IsExplainedAsPerformance_NotAsAFailure(string type, string message, string expected)
+    {
+        var report = ReportFor(type, message, "GET /api/posts");
+
+        var result = await Triage.RunAsync(report, [], new FakeProbes(true, true), Now, CancellationToken.None);
+
+        Assert.Equal("Slow", result.Verdict);
+        Assert.Contains(expected, result.Summary);
+        Assert.Contains(result.NextSteps, s => s.Contains("index"));
+        Assert.DoesNotContain(result.Findings, f => f.Title == "Rule");
+    }
+
     [Fact]
     public async Task McpProbeException_WhenMcpAnswersNow_IsRecovered()
     {
