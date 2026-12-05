@@ -24,6 +24,8 @@ public static class BlogWebApiExtensions
         builder.Services.AddAdminMenuCore();
         builder.Services.AddSingleton<IServerTextSource, AdminMenuTextSource>();
         builder.Services.AddBlogStartupSections();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<IWidgetViewer, WidgetViewer>();
 
         return builder.AddApplicationPart(typeof(BlogWebApiExtensions).Assembly);
     }

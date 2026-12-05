@@ -147,10 +147,45 @@ public sealed class AdministrationWidgetTests
 {
     private static readonly WidgetContext Context = new("right", new Dictionary<string, string>(), null);
 
+    private sealed class Viewer(params string[] rights) : IWidgetViewer
+    {
+        public Task<bool> MayAsync(string right, CancellationToken cancellationToken = default) => Task.FromResult(rights.Contains(right));
+    }
+
+    private static readonly (string Label, string Href)[] OwnAccount =
+        [("Profile", "/profile"), ("Change password", "/profile#password"), ("Log off", "/logout")];
+
+    [Theory]
+    [InlineData("admin.access", "Dashboard", "/admin/dashboard")]
+    [InlineData("posts.read", "Content", "/admin/posts")]
+    [InlineData("plugins.manage", "Custom", "/admin/plugins")]
+    [InlineData("users.manage", "Users", "/admin/users")]
+    [InlineData("settings.manage", "Settings", "/admin/settings")]
+    public async Task AScreenLink_IsListedOnlyForThoseWhoHoldItsRight(string right, string label, string href)
+    {
+        var holding = await new AdministrationWidget(new Viewer(right)).RenderAsync(Context, CancellationToken.None);
+        var without = await new AdministrationWidget(new Viewer()).RenderAsync(Context, CancellationToken.None);
+
+        Assert.Contains($"<a href=\"{href}\">{label}</a>", holding);
+        Assert.DoesNotContain(href + "\"", without);
+        Assert.Equal(OwnAccount.Length + 1, holding.Split("<li>").Length - 1);
+    }
+
+    [Fact]
+    public async Task WhenTheViewerCannotBeAsked_OnlyTheOwnAccountLinksAreListed()
+    {
+        var html = await new AdministrationWidget().RenderAsync(Context, CancellationToken.None);
+
+        Assert.Equal(OwnAccount.Length, html.Split("<li>").Length - 1);
+        Assert.All(OwnAccount, link => Assert.Contains($"<a href=\"{link.Href}\">{link.Label}</a>", html));
+    }
+
     [Fact]
     public async Task TheAdministrationWidget_ListsTheAdminLinks_AsPlainAddresses()
     {
-        var html = await new AdministrationWidget().RenderAsync(Context, CancellationToken.None);
+        var all = new Viewer("admin.access", "posts.read", "plugins.manage", "users.manage", "settings.manage");
+
+        var html = await new AdministrationWidget(all).RenderAsync(Context, CancellationToken.None);
 
         foreach (var (label, href) in new[]
         {

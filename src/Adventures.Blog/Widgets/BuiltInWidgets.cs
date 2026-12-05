@@ -57,10 +57,20 @@ public sealed class TagCloudWidget(IPublicContent content) : IWidget
 }
 
 /// <summary>
-/// The Administration widget, as BlogEngine had it: the links of a signed-in administrator (Dashboard, Content, Custom, Users, Settings, Profile, Change password,
-/// Log off). It needs the admin-access right, so the host leaves it out for everyone else; the links are fixed addresses, and each screen still checks its own right.
+/// What a widget may ask about the person looking at the page. The web library answers it; a host that registers no answer gives a widget no rights.
 /// </summary>
-public sealed class AdministrationWidget : IWidget
+public interface IWidgetViewer
+{
+    /// <summary>True when the person looking holds the right.</summary>
+    Task<bool> MayAsync(string right, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// The Administration widget, as BlogEngine had it: the links of a signed-in administrator (Dashboard, Content, Custom, Users, Settings, Profile, Change password,
+/// Log off). It needs the admin-access right, so the host leaves it out for everyone else. Each screen link is listed only for a person who holds the right
+/// its admin menu entry needs; Profile, Change password and Log off are their own account and always listed. Each screen still checks its own right.
+/// </summary>
+public sealed class AdministrationWidget(IWidgetViewer? viewer = null) : IWidget
 {
     /// <summary>The right that shows the widget (the value of <c>Rights.AdminAccess</c>; a host test keeps them equal).</summary>
     public const string AdminAccess = "admin.access";
@@ -69,14 +79,27 @@ public sealed class AdministrationWidget : IWidget
         "administration", "Administration", "The links of the admin area (and Profile, Change password and Log off), shown only to people who may use the admin area.",
         RequiredRight: AdminAccess);
 
-    private static readonly (string Label, string Href)[] Links =
+    // The right of each screen is the one its admin menu entry needs (the values of Rights; a test renders with the real names).
+    private static readonly (string Label, string Href, string? Right)[] Links =
     [
-        ("Dashboard", "/admin/dashboard"), ("Content", "/admin/posts"), ("Custom", "/admin/plugins"), ("Users", "/admin/users"),
-        ("Settings", "/admin/settings"), ("Profile", "/profile"), ("Change password", "/profile#password"), ("Log off", "/logout"),
+        ("Dashboard", "/admin/dashboard", AdminAccess), ("Content", "/admin/posts", "posts.read"), ("Custom", "/admin/plugins", "plugins.manage"),
+        ("Users", "/admin/users", "users.manage"), ("Settings", "/admin/settings", "settings.manage"),
+        ("Profile", "/profile", null), ("Change password", "/profile#password", null), ("Log off", "/logout", null),
     ];
 
-    public Task<string> RenderAsync(WidgetContext context, CancellationToken cancellationToken) =>
-        Task.FromResult($"<ul class=\"widget-terms widget-admin\">{string.Concat(Links.Select(l => $"<li><a href=\"{l.Href}\">{l.Label}</a></li>"))}</ul>");
+    public async Task<string> RenderAsync(WidgetContext context, CancellationToken cancellationToken)
+    {
+        var items = new List<string>();
+        foreach (var (label, href, right) in Links)
+        {
+            if (right is null || (viewer is not null && await viewer.MayAsync(right, cancellationToken).ConfigureAwait(false)))
+            {
+                items.Add($"<li><a href=\"{href}\">{label}</a></li>");
+            }
+        }
+
+        return $"<ul class=\"widget-terms widget-admin\">{string.Concat(items)}</ul>";
+    }
 }
 
 /// <summary>The categories with the number of posts in each, each linking to its page.</summary>
