@@ -266,11 +266,33 @@ public sealed class PostBllTests : IAsyncLifetime
         var blank = (await _posts.GetNewFormAsync())!.Schema.Fields.Select(f => f.Name).ToList();
         var saved = (await _posts.CreateAsync(Data(("Title", "Order check")))).Schema.Fields.Select(f => f.Name).ToList();
 
-        foreach (var names in new[] { blank, saved })
-        {
-            Assert.Equal(["Title", "Content"], names.Take(2));
-            Assert.Equal(rest, names.Skip(2));
-        }
+        // a new post asks for its format before the content, because the format decides which editor the content gets
+        Assert.Equal(["Title", "ContentFormat", "Content"], blank.Take(3));
+        Assert.Equal(rest.Where(n => n != "ContentFormat"), blank.Skip(3));
+        Assert.Equal(["Title", "Content"], saved.Take(2));
+        Assert.Equal(rest, saved.Skip(2));
+    }
+
+    [Fact]
+    public async Task ANewPostOffersHtmlOrMarkdown_RemembersTheChoice_AndASavedPostKeepsItsFormatFixed()
+    {
+        var blank = (await _posts.GetNewFormAsync())!;
+        var format = blank.Schema.Fields.Single(f => f.Name == "ContentFormat");
+        Assert.False(format.IsReadOnly);
+        Assert.Equal(["Html", "Markdown"], format.Choices);
+        Assert.True(format.Remember);
+        // no value from the server, so the browser's last choice (or the first, Html) applies
+        Assert.True(string.IsNullOrEmpty(blank.Entity.Values.GetValueOrDefault("ContentFormat")));
+
+        var markdown = await _posts.CreateAsync(Data(("Title", "Developer post"), ("ContentFormat", "Markdown"), ("Content", "## Heading")));
+        Assert.Equal("Markdown", markdown.Entity.Values["ContentFormat"]);
+        var saved = markdown.Schema.Fields.Single(f => f.Name == "ContentFormat");
+        Assert.True(saved.IsReadOnly);
+        Assert.Null(saved.Choices);
+
+        var reopened = (await _posts.GetFormAsync(markdown.Entity.EntityId))!.Schema.Fields.Single(f => f.Name == "ContentFormat");
+        Assert.True(reopened.IsReadOnly);
+        Assert.Null(reopened.Choices);
     }
 
     private sealed class PassThroughSanitizer : IHtmlContentSanitizer

@@ -69,4 +69,31 @@ public static class ContentFormats
         var values = new Dictionary<string, string?>(data.Values, StringComparer.OrdinalIgnoreCase) { [FieldName] = Html };
         return data with { Values = values };
     }
+
+    /// <summary>The choices a person gets on a new item, the visual editor first (the default for people who are not developers).</summary>
+    public static readonly IReadOnlyList<string> NewFormChoices = [Html, Markdown];
+
+    /// <summary>
+    /// The blank form of a new post or page (human, 2026-12-10: developers write Markdown): the format is a choice right after the title, because it decides which
+    /// editor the content gets. It carries no value from the server, so the browser starts it from the person's last choice (it is remembered there), else
+    /// <see cref="Html"/>. Once the item is saved the format is read-only again.
+    /// </summary>
+    public static EntityFormModel AsNewForm(EntityFormModel form)
+    {
+        ArgumentNullException.ThrowIfNull(form);
+        if (form.Schema.Fields.FirstOrDefault(f => f.Name.Equals(FieldName, StringComparison.OrdinalIgnoreCase)) is not { } format)
+        {
+            return form;
+        }
+
+        var others = form.Schema.Fields.Where(f => f != format).OrderBy(f => f.Order).ToList();
+        var afterTitle = others.FindIndex(f => f.Name.Equals("Title", StringComparison.OrdinalIgnoreCase)) + 1;
+        others.Insert(afterTitle, format with { IsReadOnly = false, Choices = NewFormChoices, Remember = true });
+        var values = new Dictionary<string, string?>(form.Entity.Values, StringComparer.OrdinalIgnoreCase) { [FieldName] = null };
+        return form with
+        {
+            Schema = form.Schema with { Fields = others.Select((f, position) => f with { Order = position }).ToArray() },
+            Entity = form.Entity with { Values = values },
+        };
+    }
 }

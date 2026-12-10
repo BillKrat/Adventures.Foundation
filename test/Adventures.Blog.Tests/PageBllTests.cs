@@ -22,6 +22,7 @@ public sealed class PageBllTests : IAsyncLifetime
         var seeds = Path.Combine(AppContext.BaseDirectory, "Sql", "seed");
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed.nq"));
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-006-content.nq"));
+        await store.SeedFromFileAsync(Path.Combine(seeds, "seed-022-content-format.nq"));
         var quads = await store.QueryAsync();
 
         var services = new ServiceCollection();
@@ -166,10 +167,23 @@ public sealed class PageBllTests : IAsyncLifetime
         var blank = (await presenter.GetNewFormAsync())!.Schema.Fields.Select(f => f.Name).ToList();
         var saved = (await presenter.CreateAsync(new EntityDataModel(string.Empty, new Dictionary<string, string?> { ["Title"] = "Order check" }))).Schema.Fields.Select(f => f.Name).ToList();
 
-        foreach (var names in new[] { blank, saved })
-        {
-            Assert.Equal(["Title", "Content"], names.Take(2));
-            Assert.Equal(rest, names.Skip(2));
-        }
+        Assert.Equal(["Title", "ContentFormat", "Content"], blank.Take(3));
+        Assert.Equal(rest.Where(n => n != "ContentFormat"), blank.Skip(3));
+        Assert.Equal(["Title", "Content"], saved.Take(2));
+        Assert.Equal(rest, saved.Skip(2));
+    }
+
+    [Fact]
+    public async Task ANewPageOffersHtmlOrMarkdown_AndASavedPageKeepsItsFormatFixed()
+    {
+        var presenter = ActivatorUtilities.CreateInstance<PagePresenter>(_services);
+        var format = (await presenter.GetNewFormAsync())!.Schema.Fields.Single(f => f.Name == "ContentFormat");
+        Assert.False(format.IsReadOnly);
+        Assert.Equal(["Html", "Markdown"], format.Choices);
+        Assert.True(format.Remember);
+
+        var created = await presenter.CreateAsync(new EntityDataModel(string.Empty, new Dictionary<string, string?> { ["Title"] = "About", ["ContentFormat"] = "Markdown" }));
+        Assert.Equal("Markdown", created.Entity.Values["ContentFormat"]);
+        Assert.True(created.Schema.Fields.Single(f => f.Name == "ContentFormat").IsReadOnly);
     }
 }

@@ -19,6 +19,10 @@ public sealed class PostPresenter(IPostBll bll, EntitySchemaOf<Post> schema, IEn
 
     protected override EntityDataModel PrepareCreate(EntityDataModel data) => ContentFormats.DefaultForNewForm(data, Schema);
 
+    /// <summary>A new post lets the person choose Html or Markdown (see <see cref="ContentFormats.AsNewForm"/>).</summary>
+    public override async Task<EntityFormModel?> GetNewFormAsync(CancellationToken cancellationToken = default) =>
+        await base.GetNewFormAsync(cancellationToken).ConfigureAwait(false) is { } blank ? ContentFormats.AsNewForm(blank) : null;
+
     /// <summary>Newest first: a draft is dated when it is created, so the posts to review or publish are at the top of the list.</summary>
     protected override (string Field, bool Descending)? DefaultSort => ("DatePublished", true);
 }

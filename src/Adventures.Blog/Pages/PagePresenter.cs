@@ -1,7 +1,7 @@
 using Adventures.Entities;
 namespace Adventures.Blog;
 
-/// <summary>The presenter of pages: a new page from the admin is an Html (visual editor) page, and its format is shown but never changed (see <see cref="ContentFormats"/>).</summary>
+/// <summary>The presenter of pages: a new page from the admin is Html (visual editor) or Markdown, chosen on the new form, and its format is shown but never changed after that (see <see cref="ContentFormats"/>).</summary>
 public sealed class PagePresenter(IPageBll bll, EntitySchemaOf<Page> schema, IEntityRelationProvider? relations = null)
     : EntityPresenter<Page>(bll, schema.Schema, s => new Page(s), relations)
 {
@@ -13,4 +13,8 @@ public sealed class PagePresenter(IPageBll bll, EntitySchemaOf<Page> schema, IEn
 
 
     protected override EntityDataModel PrepareCreate(EntityDataModel data) => ContentFormats.DefaultForNewForm(data, Schema);
+
+    /// <summary>A new page lets the person choose Html or Markdown (see <see cref="ContentFormats.AsNewForm"/>).</summary>
+    public override async Task<EntityFormModel?> GetNewFormAsync(CancellationToken cancellationToken = default) =>
+        await base.GetNewFormAsync(cancellationToken).ConfigureAwait(false) is { } blank ? ContentFormats.AsNewForm(blank) : null;
 }
