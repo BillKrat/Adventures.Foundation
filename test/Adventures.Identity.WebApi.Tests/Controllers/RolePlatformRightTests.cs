@@ -20,6 +20,18 @@ public sealed class RolePlatformRightTests
     }
 
     [Fact]
+    public void AddingARoleNeedsThePlatformRight()
+    {
+        Assert.Equal(Rights.PlatformManage, RightOf(nameof(RolesController.Create)));
+    }
+
+    [Fact]
+    public void TheBlankNewFormNeedsOnlyTheTenantRolesRight()
+    {
+        Assert.Null(RightOf(nameof(RolesController.New)));
+    }
+
+    [Fact]
     public void ReadingTheRolesStillNeedsOnlyTheTenantRolesRight()
     {
         Assert.Equal(Rights.RolesManage, typeof(RolesController).GetCustomAttribute<RequireRightAttribute>()!.Right);

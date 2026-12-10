@@ -8,8 +8,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Adventures.Identity.WebApi;
 
 /// <summary>
-/// The Roles list for administrators, on the grid contract, and the rights checklist of a role. The list is read-only (the presenter offers no create, update or
-/// delete); the roles themselves are the ones already in the baseline data.
+/// The Roles list for administrators, on the grid contract, adding a role by name, and the rights checklist of a role. Existing roles are not renamed or
+/// deleted here.
 /// </summary>
 [ApiController]
 [Route("api/roles")]
@@ -19,6 +19,20 @@ public sealed class RolesController(IEntityPresenter<Role> presenter, IRoleRight
     [HttpGet]
     public Task<ActionResult<EntityGridModel>> List([FromQuery] EntityGridQuery query, CancellationToken cancellationToken) =>
         GridAsync(presenter, query, cancellationToken);
+
+    /// <summary>The blank form for adding a role (its name; the rights checklist appears once it is saved).</summary>
+    [HttpGet("new")]
+    public async Task<ActionResult<EntityFormModel>> New(CancellationToken cancellationToken) =>
+        await presenter.GetNewFormAsync(cancellationToken) is { } blank ? Ok(blank) : NotFound();
+
+    /// <summary>
+    /// Adds a role with no rights. A role is defined once for the whole platform, so adding one needs the platform right, like changing what a role allows. A name
+    /// another role holds, or an empty one, is refused; rights sent here are refused (they are set with the checklist).
+    /// </summary>
+    [HttpPost]
+    [RequireRight(Rights.PlatformManage)]
+    public Task<ActionResult<EntityFormModel>> Create([FromBody] EntityDataModel request, CancellationToken cancellationToken) =>
+        CreateAsync(presenter, request, cancellationToken);
 
     [HttpGet("{id}")]
     public Task<ActionResult<EntityFormModel>> Get(string id, CancellationToken cancellationToken) =>

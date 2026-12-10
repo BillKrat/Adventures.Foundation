@@ -82,7 +82,7 @@ internal static class AppEntityServices
         services.AddNQuadRelations();
         services.AddNQuadRelationWriter();
         services.AddIdentityRelationGuards();
-        services.AddScoped<IEntityBll<Role>>(provider => new EntityBll<Role>(provider.GetRequiredService<IEntityDal<Role>>()));
+        services.AddScoped<IEntityBll<Role>>(provider => new RoleBll(provider.GetRequiredService<IEntityDal<Role>>()));
         services.AddScoped<IEntityPresenter<Role>>(provider => new RolePresenter(
             provider.GetRequiredService<IEntityBll<Role>>(), provider.GetRequiredService<EntitySchemaOf<Role>>(), provider.GetService<IEntityRelationProvider>()));
         return services;

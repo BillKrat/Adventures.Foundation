@@ -2,13 +2,20 @@
 namespace Adventures.Entities;
 
 /// <summary>
-/// The presenter of the Roles list. Read-only for now: the list and a role form are shown, but nothing offers to create,
-/// change or delete a role (editing roles and assigning them to users arrives with the next slice).
+/// The presenter of the Roles list. A role can be added (a name only; the endpoint needs the platform right because a role is defined once for the whole platform);
+/// what it allows is set afterwards with the rights checklist, never through the generic form, so the checklist's checks always apply. Existing roles are
+/// read-only on the form (renaming and deleting are not offered).
 /// </summary>
 public sealed class RolePresenter(IEntityBll<Role> bll, EntitySchemaOf<Role> schema, IEntityRelationProvider? relations = null)
     : EntityPresenter<Role>(bll, schema.Schema, s => new Role(s), relations)
 {
-    protected override bool CanCreate => false;
+    private static readonly HashSet<string> RightsField = new(["Rights"], StringComparer.OrdinalIgnoreCase);
+
+    protected override bool CanCreate => true;
+
+    protected override IReadOnlySet<string> ReadOnlyFields => RightsField;
+
+    protected override IReadOnlySet<string> ServerManagedFields => RightsField;
 
     protected override EntityPermissions RowPermissions => EntityPermissions.ReadOnly;
 
