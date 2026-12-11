@@ -37,6 +37,21 @@ public sealed class PageAuthoringControllerTests
     }
 
     [Fact]
+    public async Task Create_UsesTheAuthorMappedToTheCallingClient()
+    {
+        var fake = new Fake();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Authoring:ClientAuthors:copilot-author"] = "Copilot" }).Build();
+        var controller = new PageAuthoringController(fake, configuration)
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "copilot-author")], "Bearer")) } }
+        };
+
+        await controller.Create(new DraftPage("A page"), CancellationToken.None);
+
+        Assert.Equal("Copilot", fake.Author);
+    }
+
+    [Fact]
     public async Task CreateAnswers201_UnderTheConfiguredAuthor()
     {
         var fake = new Fake();

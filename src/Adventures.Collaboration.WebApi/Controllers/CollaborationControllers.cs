@@ -193,7 +193,7 @@ public sealed class CollaborationAuthoringController(ICollaborationAuthoring aut
     /// <summary>The scope a machine client needs; the same one the posts authoring surface uses (a test keeps the two equal).</summary>
     public const string RequiredScope = Adventures.Security.Scopes.ContentDraft;
 
-    private string Author => configuration["Authoring:AuthorUserName"] ?? "Claude";
+    private string Author => AuthoringIdentity.ResolveAuthor(User, configuration);
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<CollaborationSummary>>> Mine(CancellationToken cancellationToken) =>

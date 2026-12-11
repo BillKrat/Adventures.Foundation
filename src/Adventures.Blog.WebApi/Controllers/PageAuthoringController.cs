@@ -14,7 +14,7 @@ namespace Adventures.Blog.WebApi;
 [Authorize(Policy = "Scope:" + AuthoringController.RequiredScope)]
 public sealed class PageAuthoringController(IPageAuthoring authoring, IConfiguration configuration) : ApiControllerBase
 {
-    private string Author => configuration["Authoring:AuthorUserName"] ?? "Claude";
+    private string Author => AuthoringIdentity.ResolveAuthor(User, configuration);
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<DraftPageSummary>>> Mine(CancellationToken cancellationToken) =>

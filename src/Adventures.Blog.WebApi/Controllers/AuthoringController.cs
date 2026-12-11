@@ -14,7 +14,8 @@ public sealed record TermRequest(string? Name);
 /// directly or through the MCP server write tools. It can create and revise drafts of its own posts, list them, and list and
 /// create categories and tags by name. It has no route to publish a post, to change a published one, or to change anyone
 /// else's: those stay administrator actions in the admin (see <see cref="IContentAuthoring"/>). Every post is authored by the
-/// configured author account (<c>Authoring:AuthorUserName</c>, default "Claude"), whichever client calls.
+/// account mapped to the calling client (<c>Authoring:ClientAuthors:{clientId}</c>), else the configured author account
+/// (<c>Authoring:AuthorUserName</c>, default "Claude"); see <see cref="AuthoringIdentity"/>.
 /// </summary>
 [ApiController]
 [Route("api/author")]
@@ -23,7 +24,7 @@ public sealed class AuthoringController(IContentAuthoring authoring, IConfigurat
 {
     public const string RequiredScope = Adventures.Security.Scopes.ContentDraft;
 
-    private string Author => configuration["Authoring:AuthorUserName"] ?? "Claude";
+    private string Author => AuthoringIdentity.ResolveAuthor(User, configuration);
 
     [HttpGet("posts")]
     public async Task<ActionResult<IReadOnlyList<DraftSummary>>> Mine(CancellationToken cancellationToken) =>

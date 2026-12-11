@@ -99,6 +99,31 @@ public sealed class AuthoringControllerTests
         Assert.Equal("Writer", authoring.LastCreate!.Value.Author);
     }
 
+    private static AuthoringController BuildFor(FakeAuthoring authoring, string clientId, params (string Key, string Value)[] settings)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => (string?)s.Value)).Build();
+        return new AuthoringController(authoring, configuration)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", clientId)], "Bearer")) } }
+        };
+    }
+
+    [Fact]
+    public async Task Create_UsesTheAuthorMappedToTheCallingClient_AndOtherClientsKeepTheConfiguredAuthor()
+    {
+        var authoring = new FakeAuthoring();
+        var settings = new[] { ("Authoring:ClientAuthors:copilot-author", "Copilot"), ("Authoring:AuthorUserName", "Writer") };
+
+        await BuildFor(authoring, "copilot-author", settings).Create(new DraftPost("Title"), CancellationToken.None);
+        Assert.Equal("Copilot", authoring.LastCreate!.Value.Author);
+
+        await BuildFor(authoring, "claude-author", settings).Create(new DraftPost("Title"), CancellationToken.None);
+        Assert.Equal("Writer", authoring.LastCreate!.Value.Author);
+
+        await BuildFor(authoring, "claude-author").Create(new DraftPost("Title"), CancellationToken.None);
+        Assert.Equal("Claude", authoring.LastCreate!.Value.Author);
+    }
+
     [Fact]
     public async Task Update_Maps404_409_And400()
     {
