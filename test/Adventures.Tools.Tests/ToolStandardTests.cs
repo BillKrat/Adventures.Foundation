@@ -87,7 +87,7 @@ public class ToolStandardTests
     {
         var open = AIFunctionFactory.Create(() => "x", new AIFunctionFactoryOptions { Name = "open" });
 
-        var error = Assert.Throws<ArgumentException>(() => new FunctionCatalog([open]));
+        var error = Assert.Throws<ArgumentException>(() => new ToolCatalog([open]));
 
         Assert.Contains("open", error.Message);
     }
@@ -98,13 +98,13 @@ public class ToolStandardTests
         var one = new AppTool("same", "One", "{}", "a.read", "GET", "a");
         var two = AIFunctionFactory.Create(() => "x", new AIFunctionFactoryOptions { Name = "same", AdditionalProperties = new Dictionary<string, object?> { [ToolKeys.Scope] = "b.read" } });
 
-        Assert.Throws<ArgumentException>(() => new FunctionCatalog([one, two]));
+        Assert.Throws<ArgumentException>(() => new ToolCatalog([one, two]));
     }
 
     [Fact]
     public void TheCatalogOffersWhatTheCallersScopesAndPluginsAllow()
     {
-        var catalog = new FunctionCatalog([
+        var catalog = new ToolCatalog([
             Forwarded(),
             new AppTool("pages_only", "Needs the pages plug-in", "{}", "things.read", "GET", "api/p", ["pages"]),
             new AppTool("admin_thing", "Needs another scope", "{}", "things.admin", "GET", "api/a"),

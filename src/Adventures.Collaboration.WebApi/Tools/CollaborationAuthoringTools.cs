@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Adventures.Tools;
 
 namespace Adventures.Collaboration.WebApi;
@@ -9,7 +10,7 @@ public static class CollaborationAuthoringTools
 
     private static readonly string[] Plugins = [CollaborationPlugins.DeveloperCollaboration, CollaborationPlugins.ResearchCollaboration];
 
-    public static IReadOnlyList<IAppTool> All { get; } =
+    public static IReadOnlyList<AIFunction> All { get; } =
     [
         new AppTool(
             "list_my_collaboration",

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Adventures.Tools;
 
 namespace Adventures.Diagnostics.WebApi;
@@ -7,7 +8,7 @@ public static class DiagnosticsTools
 {
     public const string Scope = McpDiagnosticsController.RequiredScope;
 
-    public static IReadOnlyList<IAppTool> All { get; } =
+    public static IReadOnlyList<AIFunction> All { get; } =
     [
         new AppTool(
             "diagnose_request",

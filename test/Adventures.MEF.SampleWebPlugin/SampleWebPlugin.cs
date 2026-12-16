@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using System.Composition;
 using Adventures.MEF;
 using Adventures.Tools;
@@ -31,7 +32,7 @@ public sealed class SampleWebPluginModule : IPluginModule
             "sample-web.note", "Sample note", "Shows a line of text in a zone.",
             [new PluginSettingDefinition("Text", "Text", "The line to show.", PluginSettingKind.Text, "a note from the sample plug-in", 120)]));
         services.AddPluginEventHandler<ExceptionRecordedEvent, SampleExceptionHandler>(Key);
-        services.AddSingleton<IAppTool>(new AppTool(
+        services.AddSingleton<AIFunction>(new AppTool(
             "sample_hello",
             "Says hello from the sample web plug-in and how many exceptions it has heard about.",
             """{ "type": "object", "properties": {} }""",

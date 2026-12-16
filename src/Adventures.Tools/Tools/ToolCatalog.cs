@@ -1,25 +1,38 @@
+using Microsoft.Extensions.AI;
+
 namespace Adventures.Tools;
 
-/// <summary>Every tool the features declared, and which of them a caller may use.</summary>
+/// <summary>
+/// Every tool the features declared, as Microsoft <see cref="AIFunction"/>s, and which of them a caller may use. It refuses, at start-up, a tool
+/// with no scope (it could be reached without a grant) and two tools with one name.
+/// </summary>
 public sealed class ToolCatalog
 {
-    private readonly IReadOnlyList<IAppTool> _tools;
+    private readonly IReadOnlyList<AIFunction> _tools;
 
-    public ToolCatalog(IEnumerable<IAppTool> tools)
+    public ToolCatalog(IEnumerable<AIFunction> tools)
     {
         _tools = tools.ToList();
-        var duplicate = _tools.GroupBy(tool => tool.Name, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
-        if (duplicate is not null)
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tool in _tools)
         {
-            throw new ArgumentException($"Two tools are named '{duplicate.Key}'.", nameof(tools));
+            if (string.IsNullOrWhiteSpace(tool.RequiredScope()))
+            {
+                throw new ArgumentException($"The tool '{tool.Name}' names no scope.", nameof(tools));
+            }
+
+            if (!seen.Add(tool.Name))
+            {
+                throw new ArgumentException($"Two tools are named '{tool.Name}'.", nameof(tools));
+            }
         }
     }
 
-    public IReadOnlyList<IAppTool> All => _tools;
+    public IReadOnlyList<AIFunction> All => _tools;
 
-    public IAppTool? Find(string name) => _tools.FirstOrDefault(tool => string.Equals(tool.Name, name, StringComparison.Ordinal));
+    public AIFunction? Find(string name) => _tools.FirstOrDefault(tool => string.Equals(tool.Name, name, StringComparison.Ordinal));
 
     /// <summary>The tools whose scope is among the caller's <paramref name="scopes"/> and whose plug-in (any one of them, when it has any) is among the <paramref name="enabledPlugins"/>.</summary>
-    public IReadOnlyList<IAppTool> Available(IReadOnlySet<string> scopes, IReadOnlySet<string> enabledPlugins) =>
-        _tools.Where(tool => scopes.Contains(tool.RequiredScope) && (tool.PluginKeys.Count == 0 || tool.PluginKeys.Any(enabledPlugins.Contains))).ToList();
+    public IReadOnlyList<AIFunction> Available(IReadOnlySet<string> scopes, IReadOnlySet<string> enabledPlugins) =>
+        _tools.Where(tool => scopes.Contains(tool.RequiredScope()) && (tool.PluginKeys().Count == 0 || tool.PluginKeys().Any(enabledPlugins.Contains))).ToList();
 }

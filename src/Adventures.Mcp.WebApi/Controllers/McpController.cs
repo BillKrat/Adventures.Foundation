@@ -1,6 +1,7 @@
 // Assessed 2026-10-24 17:37 CT (Claude): automated scan for secrets, injection and unsafe patterns - no finding in this file. See docs/artifacts/Claude-2026-10-24-security-practices-patterns-review.md (ai-research-blog).
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.AI;
 using Microsoft.AspNetCore.Authorization;
 using Adventures.Security;
 using Microsoft.AspNetCore.Mvc;
@@ -148,48 +149,28 @@ public sealed class McpController(ApiForwardingClient api, IAuthorizationService
             return Error(id, -32602, $"Unknown tool: {name}");
         }
 
-        var args = arguments.ValueKind == JsonValueKind.Object ? JsonNode.Parse(arguments.GetRawText())!.AsObject() : new JsonObject();
-        var missing = tool.Required.Where(key => string.IsNullOrWhiteSpace(args[key]?.ToString())).ToList();
-        if (missing.Count > 0)
+        var function = tool.ToFunction(api);
+        var invocation = new AIFunctionArguments { Context = new Dictionary<object, object?> { [ApiForwardingFunction.AuthorizationKey] = Request.Headers.Authorization.ToString() } };
+        if (arguments.ValueKind == JsonValueKind.Object)
         {
-            return ToolResult(id, $"{string.Join(" and ", missing)} {(missing.Count == 1 ? "is" : "are")} required.", isError: true);
-        }
-
-        var path = System.Text.RegularExpressions.Regex.Replace(tool.Path, @"\{(\w+)\}", match =>
-        {
-            var value = args[match.Groups[1].Value]?.ToString() ?? string.Empty;
-            args.Remove(match.Groups[1].Value);
-            return Uri.EscapeDataString(value);
-        });
-        var method = new HttpMethod(tool.Method);
-        JsonNode? payload = null;
-        if (method == HttpMethod.Get)
-        {
-            if (args.Count > 0)
+            foreach (var property in arguments.EnumerateObject())
             {
-                path += "?" + string.Join("&", args.Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value?.ToString() ?? string.Empty)}"));
+                invocation[property.Name] = property.Value.Clone();
             }
         }
-        else
-        {
-            payload = args;
-        }
 
-        var answer = await api.SendAsync(method, path, payload, Request.Headers.Authorization.ToString(), cancellationToken);
-        if (answer.Unreachable)
-        {
-            return ToolResult(id, "The API could not be reached.", isError: true);
-        }
-
-        return answer.StatusCode is >= 200 and < 300
-            ? ToolResult(id, answer.Body, isError: false)
-            : ToolResult(id, $"The API answered HTTP {answer.StatusCode}. {answer.Body}".Trim(), isError: true);
+        var forwarded = (McpToolOutcome)(await function.InvokeAsync(invocation, cancellationToken))!;
+        return ToolResult(id, forwarded.Text, forwarded.IsError);
     }
 
     /// <summary>One tool as the API's manifest (GET api/tools) describes it.</summary>
-    private sealed record ApiTool(string Name, string Description, JsonNode InputSchema, string RequiredScope, string Method, string Path, IReadOnlyList<string> Required)
+    private sealed record ApiTool(string Name, string Description, JsonNode InputSchema, string RequiredScope, string Method, string Path)
     {
         public JsonObject ToDefinition() => new() { ["name"] = Name, ["description"] = Description, ["inputSchema"] = InputSchema.DeepClone() };
+
+        /// <summary>The tool as the gateway's one call path: a function that forwards to the API. Made per request, because the client is scoped.</summary>
+        public ApiForwardingFunction ToFunction(ApiForwardingClient client) =>
+            new(Name, Description, JsonSerializer.SerializeToElement(InputSchema), RequiredScope, Method, Path, client);
     }
 
     private sealed record Manifest(IReadOnlyList<ApiTool> Tools, string? Problem);
@@ -236,15 +217,13 @@ public sealed class McpController(ApiForwardingClient api, IAuthorizationService
             foreach (var item in document.RootElement.EnumerateArray())
             {
                 var schema = JsonNode.Parse(item.GetProperty("inputSchema").GetRawText())!;
-                var required = schema["required"] is JsonArray list ? list.Select(r => r!.GetValue<string>()).ToList() : [];
                 tools.Add(new ApiTool(
                     item.GetProperty("name").GetString()!,
                     item.GetProperty("description").GetString() ?? string.Empty,
                     schema,
                     item.GetProperty("requiredScope").GetString() ?? string.Empty,
                     item.GetProperty("method").GetString()!,
-                    item.GetProperty("path").GetString()!,
-                    required));
+                    item.GetProperty("path").GetString()!));
             }
 
             return new Manifest(tools, null);

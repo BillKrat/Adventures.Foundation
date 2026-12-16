@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Adventures.Tools;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,7 +16,7 @@ public static class CollaborationWebApiExtensions
         ArgumentNullException.ThrowIfNull(builder);
         foreach (var tool in CollaborationAuthoringTools.All)
         {
-            builder.Services.AddSingleton<IAppTool>(tool);
+            builder.Services.AddSingleton<AIFunction>(tool);
         }
 
         builder.Services.AddCollaborationAdminMenu();

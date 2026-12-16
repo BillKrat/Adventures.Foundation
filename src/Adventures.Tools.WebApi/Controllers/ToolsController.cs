@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using System.Text.Json;
 using Adventures.MEF;
 using Microsoft.AspNetCore.Authorization;
@@ -38,7 +39,7 @@ public sealed class ToolsController(ToolCatalog catalog, IToolSelector selector,
         return Ok(chosen is DefaultFallbackTool ? new FoundTool(null, true) : new FoundTool(Describe(chosen), false));
     }
 
-    private async Task<IReadOnlyList<IAppTool>> AvailableAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<AIFunction>> AvailableAsync(CancellationToken cancellationToken)
     {
         var scopes = User.FindAll("scope")
             .SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -46,8 +47,8 @@ public sealed class ToolsController(ToolCatalog catalog, IToolSelector selector,
         return catalog.Available(scopes, await plugins.EnabledKeysAsync(cancellationToken));
     }
 
-    private static IReadOnlyList<ToolDescription> Describe(IEnumerable<IAppTool> tools) => tools.Select(Describe).ToList();
+    private static IReadOnlyList<ToolDescription> Describe(IEnumerable<AIFunction> tools) => tools.Select(Describe).ToList();
 
-    private static ToolDescription Describe(IAppTool tool) =>
-        new(tool.Name, tool.Description, JsonDocument.Parse(tool.InputSchema).RootElement.Clone(), tool.RequiredScope, tool.Method, tool.PathTemplate);
+    private static ToolDescription Describe(AIFunction tool) =>
+        new(tool.Name, tool.Description, tool.JsonSchema.Clone(), tool.RequiredScope(), tool.AdditionalProperties.GetValueOrDefault(ToolKeys.HttpMethod) as string ?? "GET", tool.AdditionalProperties.GetValueOrDefault(ToolKeys.HttpPath) as string ?? string.Empty);
 }

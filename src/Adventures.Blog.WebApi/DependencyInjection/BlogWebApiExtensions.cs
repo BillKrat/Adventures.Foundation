@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Adventures.Blog;
 using Adventures.WebApi;
 using Adventures.Tools;
@@ -17,7 +18,7 @@ public static class BlogWebApiExtensions
         ArgumentNullException.ThrowIfNull(builder);
         foreach (var tool in AuthoringTools.All.Concat(LanguageTools.All))
         {
-            builder.Services.AddSingleton<IAppTool>(tool);
+            builder.Services.AddSingleton<AIFunction>(tool);
         }
 
         builder.Services.AddBlogAdminMenu();

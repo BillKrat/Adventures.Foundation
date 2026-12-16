@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using System.Reflection;
 using Adventures.MEF;
 using Adventures.Tools;
@@ -100,27 +101,29 @@ public static class PluginWebRules
     {
         var problems = new List<string>();
         var prefix = PrefixOf(pluginKey);
-        foreach (var descriptor in moduleServices.Where(d => d.ServiceType == typeof(IAppTool)))
+        foreach (var descriptor in moduleServices.Where(d => d.ServiceType == typeof(AIFunction)))
         {
-            if (descriptor.ImplementationInstance is not IAppTool tool)
+            if (descriptor.ImplementationInstance is not AIFunction tool)
             {
                 problems.Add("A tool is registered by a factory or a type; register tools as instances so they can be checked.");
                 continue;
             }
 
-            if (!tool.PluginKeys.Contains(pluginKey, StringComparer.Ordinal))
+            if (!tool.PluginKeys().Contains(pluginKey, StringComparer.Ordinal))
             {
                 problems.Add($"The tool '{tool.Name}' is not tied to the plug-in '{pluginKey}', so it would stay offered when the plug-in is switched off (give it the plug-in key).");
             }
 
-            if (!tool.PathTemplate.TrimStart('/').StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (!PathOf(tool).TrimStart('/').StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
-                problems.Add($"The tool '{tool.Name}' calls '{tool.PathTemplate}', which is not under '{prefix}'.");
+                problems.Add($"The tool '{tool.Name}' calls '{PathOf(tool)}', which is not under '{prefix}'.");
             }
         }
 
         return problems;
     }
+
+    private static string PathOf(AIFunction tool) => tool.AdditionalProperties.GetValueOrDefault(Adventures.Tools.ToolKeys.HttpPath) as string ?? string.Empty;
 
     /// <summary>The problems of the widgets the module registered: owned by this plug-in (so they go with its switch) and keyed <c>{key}.name</c> (so they cannot shadow another widget).</summary>
     public static IReadOnlyList<string> CheckWidgets(IServiceCollection moduleServices, string pluginKey)

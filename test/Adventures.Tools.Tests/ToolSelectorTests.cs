@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Adventures.Tools;
 using Xunit;
 
@@ -14,9 +15,9 @@ public class ToolSelectorTests
         public override bool CanHandle(string searchKey) => searchKey.Contains("wiki", StringComparison.OrdinalIgnoreCase);
     }
 
-    private sealed class FixedGuesser(IAppTool? answer) : IToolGuesser
+    private sealed class FixedGuesser(AIFunction? answer) : IToolGuesser
     {
-        public IAppTool? Guess(string searchKey, IReadOnlyList<IAppTool> available) => answer;
+        public AIFunction? Guess(string searchKey, IReadOnlyList<AIFunction> available) => answer;
     }
 
     private static readonly AppTool CreateDraft = Tool("create_draft_post", "Creates a draft blog post");

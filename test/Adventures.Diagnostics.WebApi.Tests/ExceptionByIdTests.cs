@@ -48,7 +48,7 @@ public sealed class ExceptionByIdTests
     {
         var tool = DiagnosticsTools.All.Single(t => t.Name == "get_exception");
 
-        Assert.Equal(("GET", "api/diagnostics/exception/{id}", McpDiagnosticsController.RequiredScope), (tool.Method, tool.PathTemplate, tool.RequiredScope));
+        Assert.Equal(("GET", "api/diagnostics/exception/{id}", McpDiagnosticsController.RequiredScope), ((string)tool.AdditionalProperties[Adventures.Tools.ToolKeys.HttpMethod]!, (string)tool.AdditionalProperties[Adventures.Tools.ToolKeys.HttpPath]!, Adventures.Tools.ToolFunctionExtensions.RequiredScope(tool)));
         Assert.Contains(typeof(McpDiagnosticsController).GetCustomAttributes<AuthorizeAttribute>(), a => a.Policy == "Scope:mcp.diagnostics.read");
     }
 }

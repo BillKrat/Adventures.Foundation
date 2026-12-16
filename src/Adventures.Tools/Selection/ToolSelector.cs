@@ -1,3 +1,5 @@
+using Microsoft.Extensions.AI;
+
 namespace Adventures.Tools;
 
 /// <summary>
@@ -8,7 +10,7 @@ public sealed class ToolSelector(IToolGuesser? guesser = null) : IToolSelector
 {
     private readonly DefaultFallbackTool _fallback = new();
 
-    public IAppTool Select(string searchKey, IEnumerable<IAppTool> available)
+    public AIFunction Select(string searchKey, IEnumerable<AIFunction> available)
     {
         var tools = available.Where(tool => tool is not DefaultFallbackTool).ToList();
         if (string.IsNullOrWhiteSpace(searchKey))
@@ -18,7 +20,7 @@ public sealed class ToolSelector(IToolGuesser? guesser = null) : IToolSelector
 
         foreach (var tool in tools)
         {
-            if (tool.CanHandle(searchKey))
+            if ((tool is IToolMatcher matcher ? matcher.CanHandle(searchKey) : ToolMatcher.Matches(tool, searchKey)))
             {
                 return tool;
             }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Adventures.MEF;
 using Adventures.MEF.SampleWebPlugin;
 using Adventures.Tools;
@@ -93,7 +94,7 @@ public sealed class PluginWebRulesTests
 
     // ---- tools
 
-    private static IServiceCollection WithTool(IAppTool tool) => new ServiceCollection().AddSingleton(tool);
+    private static IServiceCollection WithTool(AIFunction tool) => new ServiceCollection().AddSingleton(tool);
 
     [Fact]
     public void AToolTiedToThePlugin_UnderItsPrefix_Passes()
