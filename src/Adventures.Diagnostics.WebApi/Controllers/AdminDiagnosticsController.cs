@@ -92,7 +92,7 @@ public sealed class AdminDiagnosticsController(IDiagnosticsReader reader, IDepen
 [ApiController]
 [Route("api/diagnostics")]
 [Authorize(Policy = "Scope:" + McpDiagnosticsController.RequiredScope)]
-public sealed class McpDiagnosticsController(IDiagnosticsReader reader) : ControllerBase
+public sealed class McpDiagnosticsController(IDiagnosticsReader reader, TimeProvider? clock = null) : ControllerBase
 {
     public const string RequiredScope = Adventures.Security.Scopes.DiagnosticsRead;
 
@@ -102,9 +102,28 @@ public sealed class McpDiagnosticsController(IDiagnosticsReader reader) : Contro
             ? Ok(await DiagnosticsLookup.ForRequestAsync(reader, correlationId, cancellationToken))
             : BadRequest(DiagnosticsLookup.BadIdMessage);
 
+    /// <summary>
+    /// The most recent exceptions, newest first. Optional narrowing: <c>since</c> (a time), <c>type</c> (part of the exception type) and <c>status</c> (New,
+    /// Acknowledged, Fixed, Regressed, or <c>unresolved</c> for anything not Fixed); <c>max</c> then caps the narrowed answer, so a narrow query still finds older matches.
+    /// </summary>
     [HttpGet("recent")]
-    public async Task<ActionResult<IReadOnlyList<ExceptionOccurrence>>> Recent([FromQuery] int max = 50, CancellationToken cancellationToken = default) =>
-        Ok(await reader.ListRecentAsync(max, cancellationToken));
+    public async Task<ActionResult<IReadOnlyList<ExceptionOccurrence>>> Recent(
+        [FromQuery] int max = 50, [FromQuery] DateTimeOffset? since = null, [FromQuery] string? type = null, [FromQuery] string? status = null, CancellationToken cancellationToken = default)
+    {
+        if (!ExceptionFilters.IsValidStatus(status))
+        {
+            return BadRequest(ExceptionFilters.BadStatusMessage);
+        }
+
+        if (!ExceptionFilters.IsActive(since, type, status))
+        {
+            return Ok(await reader.ListRecentAsync(max, cancellationToken));
+        }
+
+        var rows = await reader.ListRecentAsync(500, cancellationToken);
+        var signatures = string.IsNullOrWhiteSpace(status) ? [] : await reader.ListSignaturesAsync(cancellationToken);
+        return Ok(ExceptionFilters.Apply(rows, signatures, since, type, status, Math.Clamp(max, 1, 500)));
+    }
 
     /// <summary>One exception by the id of its row in the exception list: for a row with no correlation id, and the first step before tracing the request.</summary>
     [HttpGet("exception/{id}")]
@@ -113,7 +132,39 @@ public sealed class McpDiagnosticsController(IDiagnosticsReader reader) : Contro
             ? BadRequest(DiagnosticsLookup.BadEntryIdMessage)
             : await reader.FindByEntryIdAsync(id, cancellationToken) is { } found ? Ok(found) : NotFound();
 
+    /// <summary>
+    /// One read-only status answer: the running version, the server clock, how many kinds of failure are unresolved (anything not Fixed) and how many exceptions were
+    /// recorded in the last 24 hours. It answers "is anything wrong right now" without a person; it changes nothing.
+    /// </summary>
+    [HttpGet("status")]
+    public async Task<ActionResult<ServiceStatus>> Status(CancellationToken cancellationToken)
+    {
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        var signatures = await reader.ListSignaturesAsync(cancellationToken);
+        var recent = await reader.ListRecentAsync(500, cancellationToken);
+        var version = System.Reflection.Assembly.GetEntryAssembly()?.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
+        return Ok(new ServiceStatus(
+            version is { Length: > 0 } ? version.Split('+')[0] : "unknown",
+            now,
+            signatures.Count(s => !string.Equals(s.Status, "Fixed", StringComparison.OrdinalIgnoreCase)),
+            recent.Count(e => e.OccurredAt is { } at && at >= now.AddHours(-24)),
+            recent.Where(e => e.OccurredAt is not null).Select(e => e.OccurredAt).Max()));
+    }
+    /// <summary>Every known kind of failure, optionally narrowed by <c>since</c> (last seen at or after), <c>type</c> and <c>status</c> (see <see cref="Recent"/>).</summary>
     [HttpGet("signatures")]
-    public async Task<ActionResult<IReadOnlyList<ExceptionSignatureSummary>>> Signatures(CancellationToken cancellationToken) =>
-        Ok(await reader.ListSignaturesAsync(cancellationToken));
+    public async Task<ActionResult<IReadOnlyList<ExceptionSignatureSummary>>> Signatures(
+        [FromQuery] DateTimeOffset? since = null, [FromQuery] string? type = null, [FromQuery] string? status = null, CancellationToken cancellationToken = default)
+    {
+        if (!ExceptionFilters.IsValidStatus(status))
+        {
+            return BadRequest(ExceptionFilters.BadStatusMessage);
+        }
+
+        var all = await reader.ListSignaturesAsync(cancellationToken);
+        return Ok(ExceptionFilters.IsActive(since, type, status) ? ExceptionFilters.Apply(all, since, type, status) : all);
+    }
 }
+
+/// <summary>What <c>GET api/diagnostics/status</c> answers: read-only, no secrets.</summary>
+public sealed record ServiceStatus(string Version, DateTimeOffset ServerTimeUtc, int UnresolvedKinds, int ExceptionsLast24Hours, DateTimeOffset? LastExceptionAt);

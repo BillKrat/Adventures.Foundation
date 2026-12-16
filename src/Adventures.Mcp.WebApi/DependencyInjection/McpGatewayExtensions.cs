@@ -30,7 +30,7 @@ public static class McpGatewayExtensions
     public static IServiceCollection AddMcpGateway(this IServiceCollection services, McpGatewayOptions options)
     {
         services.AddSingleton(options);
-        services.AddScopeAuthorization([Scopes.Hello, Scopes.DiagnosticsRead, Scopes.ContentDraft, .. options.AdditionalScopes]);
+        services.AddScopeAuthorization([Scopes.Hello, Scopes.DiagnosticsRead, Scopes.ContentDraft, Scopes.ContentRead, .. options.AdditionalScopes]);
         services.AddServiceClient(ApiForwardingClient.ApiClientName, sp => new Uri(SiteDomain.ApiBaseUrl(sp.GetRequiredService<IConfiguration>(), options.DefaultApiBaseUrl)!), TimeSpan.FromSeconds(15));
         services.AddMemoryCache();
         services.AddCorrelationId();

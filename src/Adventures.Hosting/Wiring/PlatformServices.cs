@@ -64,7 +64,7 @@ internal static class AppPlatformServices
             services.AddSingleton<IClientSecretHasher, ClientSecretHasher>();
             services.AddSingleton<IClientCredentialStore, InMemoryClientCredentialStore>();
             // The two scopes of the first hello-world (mcp.postgres.query, mcp.filesearch.search) guarded nothing and are no longer registered as policies (R4).
-            services.AddScopeAuthorization(McpDiagnosticsController.RequiredScope, Adventures.Blog.WebApi.AuthoringController.RequiredScope);
+            services.AddScopeAuthorization(McpDiagnosticsController.RequiredScope, Adventures.Blog.WebApi.AuthoringController.RequiredScope, Adventures.Blog.WebApi.ContentReadController.RequiredScope);
             services.AddRoleAuthorization(WellKnownClaims.TenantAdminRole);
 
             // McpServer:BaseUrl -> mcp.global-webnet.com. HealthController calls this over M2M auth (minting

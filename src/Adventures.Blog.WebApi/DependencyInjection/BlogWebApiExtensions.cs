@@ -16,7 +16,7 @@ public static class BlogWebApiExtensions
     public static IMvcBuilder AddBlogControllers(this IMvcBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        foreach (var tool in AuthoringTools.All.Concat(LanguageTools.All))
+        foreach (var tool in AuthoringTools.All.Concat(LanguageTools.All).Concat(ContentReadTools.All))
         {
             builder.Services.AddSingleton<AIFunction>(tool);
         }

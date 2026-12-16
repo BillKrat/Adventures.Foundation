@@ -6,6 +6,9 @@ public static class Scopes
     /// <summary>Draft authoring and collaboration tools: write drafts, never publish.</summary>
     public const string ContentDraft = "content.draft";
 
+    /// <summary>Read every post and page (drafts included), read-only.</summary>
+    public const string ContentRead = "content.read";
+
     /// <summary>The read-only diagnostics tools.</summary>
     public const string DiagnosticsRead = "mcp.diagnostics.read";
 
