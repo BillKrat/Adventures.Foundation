@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Adventures.Mcp.WebApi;
 using Adventures.Security;
+using Adventures.Tools;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -10,13 +12,10 @@ namespace Adventures.Mcp.WebApi.Tests;
 /// <summary>R4 of the host reuse review: the MCP gateway is a library; its tool registry and the shared scope names are pinned here so a private host reuses them unchanged.</summary>
 public sealed class GatewayContractTests
 {
-    private sealed class FakeTool(string name, string scope) : IMcpOnlyTool
+    private sealed class FakeTool(string name, string scope) : InProcessFunction(name, "d", new JsonObject { ["type"] = "object" }, scope)
     {
-        public string Name => name;
-        public string Description => "d";
-        public string RequiredScope => scope;
-        public JsonObject InputSchema => new() { ["type"] = "object" };
-        public Task<McpToolOutcome> InvokeAsync(JsonElement arguments, CancellationToken cancellationToken) => Task.FromResult(new McpToolOutcome("ok", false));
+        protected override Task<McpToolOutcome> RunAsync(JsonElement arguments, CancellationToken cancellationToken) =>
+            Task.FromResult(new McpToolOutcome("ok:" + (arguments.TryGetProperty("x", out var x) ? x.GetString() : "none"), false));
     }
 
     [Fact]
@@ -30,9 +29,9 @@ public sealed class GatewayContractTests
     [Fact]
     public void A_registry_lists_nothing_without_the_scope_and_everything_with_it()
     {
-        var registry = new McpOnlyToolRegistry([new FakeTool("a", "x.read"), new FakeTool("b", "x.read")]);
-        Assert.Empty(registry.VisibleTo(new HashSet<string>()));
-        Assert.Equal(2, registry.VisibleTo(new HashSet<string> { "x.read" }).Count);
+        var registry = new ToolCatalog([new FakeTool("a", "x.read"), new FakeTool("b", "x.read")]);
+        Assert.Empty(registry.Available(new HashSet<string>(), new HashSet<string>()));
+        Assert.Equal(2, registry.Available(new HashSet<string> { "x.read" }, new HashSet<string>()).Count);
         Assert.NotNull(registry.Find("a"));
         Assert.Null(registry.Find("zzz"));
     }
@@ -40,8 +39,8 @@ public sealed class GatewayContractTests
     [Fact]
     public void A_registry_refuses_a_duplicate_name_and_a_tool_with_no_scope()
     {
-        Assert.Throws<ArgumentException>(() => new McpOnlyToolRegistry([new FakeTool("a", "x"), new FakeTool("a", "x")]));
-        Assert.Throws<ArgumentException>(() => new McpOnlyToolRegistry([new FakeTool("a", " ")]));
+        Assert.Throws<ArgumentException>(() => new ToolCatalog([new FakeTool("a", "x"), new FakeTool("a", "x")]));
+        Assert.Throws<ArgumentException>(() => new ToolCatalog([new FakeTool("a", " ")]));
     }
 
     [Fact]
@@ -52,25 +51,33 @@ public sealed class GatewayContractTests
         Assert.False(string.IsNullOrWhiteSpace(options.ServerName));
     }
 
-    private sealed class Source(params IMcpOnlyTool[] tools) : IMcpOnlyToolSource
-    {
-        public IEnumerable<IMcpOnlyTool> Tools => tools;
-    }
-
     [Fact]
-    public void The_gateway_registry_is_built_from_every_registered_tool_and_every_tool_source()
+    public void The_gateway_catalog_is_built_from_every_registered_function()
     {
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         services.AddLogging();
         services.AddMcpGateway(new McpGatewayOptions());
-        services.AddSingleton<IMcpOnlyTool>(new FakeTool("single", "a.read"));
-        services.AddSingleton<IMcpOnlyToolSource>(new Source(new FakeTool("from-source", "b.read")));
+        services.AddSingleton<AIFunction>(new FakeTool("single", "a.read"));
+        services.AddSingleton<AIFunction>(new FakeTool("second", "b.read"));
         using var provider = services.BuildServiceProvider();
 
-        var registry = provider.GetRequiredService<McpOnlyToolRegistry>();
+        var registry = provider.GetRequiredService<ToolCatalog>();
 
         Assert.NotNull(registry.Find("single"));
-        Assert.NotNull(registry.Find("from-source"));
-        Assert.Equal(["a.read", "b.read"], registry.Tools.Select(t => t.RequiredScope).OrderBy(s => s));
+        Assert.NotNull(registry.Find("second"));
+        Assert.Equal(["a.read", "b.read"], registry.All.Select(t => t.RequiredScope()).OrderBy(s => s));
+    }
+
+    [Fact]
+    public async Task An_in_process_function_runs_in_this_process_with_its_arguments_and_answers_an_outcome()
+    {
+        AIFunction tool = new FakeTool("t", "x.read");
+
+        var outcome = await tool.InvokeAsync(new AIFunctionArguments { ["x"] = "hello" });
+
+        Assert.Equal(new McpToolOutcome("ok:hello", false), outcome);
+        Assert.True(tool.IsReadOnly());
+        Assert.Equal("x.read", tool.RequiredScope());
+        Assert.Equal("object", tool.JsonSchema.GetProperty("type").GetString());
     }
 }

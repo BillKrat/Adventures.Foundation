@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Adventures.Mcp.WebApi;
+using Microsoft.Extensions.AI;
 
 namespace Adventures.Blog.Legacy.Research;
 
@@ -13,45 +14,36 @@ public static class ResearchTools
     public const string RowsToolName = "blogai_rows";
 
     /// <summary>Every research tool, built over the one read-only reader.</summary>
-    public static IEnumerable<IMcpOnlyTool> Create(IBlogAiReader reader) =>
-        BlogAiCatalog.Queries.Select(query => (IMcpOnlyTool)new BlogAiQueryTool(query, reader)).Append(new BlogAiRowsTool(reader));
+    public static IEnumerable<AIFunction> Create(IBlogAiReader reader) =>
+        BlogAiCatalog.Queries.Select(query => (AIFunction)new BlogAiQueryTool(query, reader)).Append(new BlogAiRowsTool(reader));
 
     internal const string NotConfigured = "The legacy database is not configured on this server (ConnectionStrings:BlogAi).";
 }
 
 /// <summary>One named, parameterised, SELECT-only legacy query as a tool. A bad argument is reported as such; anything else is logged by the exception handler and answered without detail.</summary>
-internal sealed class BlogAiQueryTool(BlogAiQuery query, IBlogAiReader reader) : IMcpOnlyTool
+internal sealed class BlogAiQueryTool(BlogAiQuery query, IBlogAiReader reader) : InProcessFunction(query.Name, query.Description + " Read-only.", SchemaOf(query), ResearchTools.Scope)
 {
-    public string Name => query.Name;
-
-    public string Description => query.Description + " Read-only.";
-
-    public string RequiredScope => ResearchTools.Scope;
-
-    public JsonObject InputSchema
+    private static JsonObject SchemaOf(BlogAiQuery query)
     {
-        get
+        var properties = new JsonObject();
+        foreach (var parameter in query.Parameters)
         {
-            var properties = new JsonObject();
-            foreach (var parameter in query.Parameters)
+            properties[parameter.Name] = new JsonObject
             {
-                properties[parameter.Name] = new JsonObject
-                {
-                    ["type"] = parameter.Kind == "int" ? "integer" : "string",
-                    ["description"] = parameter.Description,
-                };
-            }
-
-            return new JsonObject
-            {
-                ["type"] = "object",
-                ["properties"] = properties,
-                ["required"] = new JsonArray(query.Parameters.Where(p => p.Required).Select(p => (JsonNode)p.Name).ToArray()),
+                ["type"] = parameter.Kind == "int" ? "integer" : "string",
+                ["description"] = parameter.Description,
             };
         }
+
+        return new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = properties,
+            ["required"] = new JsonArray(query.Parameters.Where(p => p.Required).Select(p => (JsonNode)p.Name).ToArray()),
+        };
     }
 
-    public async Task<McpToolOutcome> InvokeAsync(JsonElement arguments, CancellationToken cancellationToken)
+    protected override async Task<McpToolOutcome> RunAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
         if (!reader.IsConfigured)
         {
@@ -83,15 +75,13 @@ internal sealed class BlogAiQueryTool(BlogAiQuery query, IBlogAiReader reader) :
 }
 
 /// <summary>One page of one allowlisted legacy table. An unknown table, or a bad number, is reported as such.</summary>
-internal sealed class BlogAiRowsTool(IBlogAiReader reader) : IMcpOnlyTool
+internal sealed class BlogAiRowsTool(IBlogAiReader reader) : InProcessFunction(
+    ResearchTools.RowsToolName,
+    "One page of rows of a legacy table, every column except secrets, ordered by the table's identity column. For the schema-faithful migration. Only the wave tables are readable (see the table enum). Read-only.",
+    Schema(),
+    ResearchTools.Scope)
 {
-    public string Name => ResearchTools.RowsToolName;
-
-    public string Description => "One page of rows of a legacy table, every column except secrets, ordered by the table's identity column. For the schema-faithful migration. Only the wave tables are readable (see the table enum). Read-only.";
-
-    public string RequiredScope => ResearchTools.Scope;
-
-    public JsonObject InputSchema => new()
+    private static JsonObject Schema() => new()
     {
         ["type"] = "object",
         ["properties"] = new JsonObject
@@ -103,7 +93,7 @@ internal sealed class BlogAiRowsTool(IBlogAiReader reader) : IMcpOnlyTool
         ["required"] = new JsonArray("table"),
     };
 
-    public async Task<McpToolOutcome> InvokeAsync(JsonElement arguments, CancellationToken cancellationToken)
+    protected override async Task<McpToolOutcome> RunAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
         if (!reader.IsConfigured)
         {

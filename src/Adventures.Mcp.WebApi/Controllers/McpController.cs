@@ -1,6 +1,7 @@
 // Assessed 2026-10-24 17:37 CT (Claude): automated scan for secrets, injection and unsafe patterns - no finding in this file. See docs/artifacts/Claude-2026-10-24-security-practices-patterns-review.md (ai-research-blog).
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Adventures.Tools;
 using Microsoft.Extensions.AI;
 using Microsoft.AspNetCore.Authorization;
 using Adventures.Security;
@@ -16,16 +17,18 @@ namespace Adventures.Mcp.WebApi;
 /// API's manifest (<c>GET api/tools</c>, filtered by the caller token's scopes and the enabled plug-ins), so a new tool needs no change
 /// here; a call is a request built from the manifest's route and sent to the API with the caller own token, and the API stays the single
 /// place that decides what is allowed (authoring cannot publish, whatever is asked). Its answer text comes back as the tool result (a
-/// refusal or an outage is a tool error, so the model sees the reason). The research tools (<see cref="IMcpOnlyTool"/>, read-only by contract) are this server's own:
+/// refusal or an outage is a tool error, so the model sees the reason). The research tools (<see cref="InProcessFunction"/>, read-only by contract) are this server's own:
 /// they read the legacy store directly.
 /// </summary>
 [ApiController]
 [Route("mcp")]
 [Authorize]
-public sealed class McpController(ApiForwardingClient api, IAuthorizationService authorization, McpOnlyToolRegistry research, IMemoryCache cache, McpGatewayOptions options) : ControllerBase
+public sealed class McpController(ApiForwardingClient api, IAuthorizationService authorization, ToolCatalog research, IMemoryCache cache, McpGatewayOptions options) : ControllerBase
 {
     /// <summary>How long one token's tool list is remembered. Short, so an enabled or disabled plug-in shows up within a minute.</summary>
     public static readonly TimeSpan ManifestLifetime = TimeSpan.FromSeconds(60);
+
+    private static readonly IReadOnlySet<string> NoPlugins = new HashSet<string>();
 
     public const string ProtocolVersion = "2025-03-26";
     public const string DiagnosticsScope = Scopes.DiagnosticsRead;
@@ -74,9 +77,9 @@ public sealed class McpController(ApiForwardingClient api, IAuthorizationService
                     listed.Add(tool.ToDefinition());
                 }
 
-                foreach (var researchTool in research.VisibleTo(scopes))
+                foreach (var researchTool in research.Available(scopes, NoPlugins))
                 {
-                    listed.Add(new JsonObject { ["name"] = researchTool.Name, ["description"] = researchTool.Description, ["inputSchema"] = researchTool.InputSchema });
+                    listed.Add(new JsonObject { ["name"] = researchTool.Name, ["description"] = researchTool.Description, ["inputSchema"] = JsonNode.Parse(researchTool.JsonSchema.GetRawText()) });
                 }
 
                 return Ok(Result(id, new JsonObject { ["tools"] = listed }));
@@ -91,7 +94,7 @@ public sealed class McpController(ApiForwardingClient api, IAuthorizationService
     private async Task<HashSet<string>> GrantedScopesAsync(CancellationToken cancellationToken)
     {
         var granted = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var scope in new[] { DiagnosticsScope, AuthoringScope }.Concat(options.AdditionalScopes).Concat(research.Tools.Select(t => t.RequiredScope)).Distinct())
+        foreach (var scope in new[] { DiagnosticsScope, AuthoringScope }.Concat(options.AdditionalScopes).Concat(research.All.Select(t => t.RequiredScope())).Distinct())
         {
             if ((await authorization.AuthorizeAsync(User, null, "Scope:" + scope)).Succeeded)
             {
@@ -124,16 +127,16 @@ public sealed class McpController(ApiForwardingClient api, IAuthorizationService
 
         var arguments = parameters.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
 
-        // The MCP-only research tools (read-only by contract) answer here; everything else is the API's manifest below.
+        // The in-process research tools (read-only by contract) answer here: the same AIFunction invocation as the API's tools, run in this process.
         if (research.Find(name) is { } researchTool)
         {
-            if (!scopes.Contains(researchTool.RequiredScope))
+            if (!scopes.Contains(researchTool.RequiredScope()))
             {
-                return ToolResult(id, $"This token does not carry the '{researchTool.RequiredScope}' scope that '{name}' needs.", isError: true);
+                return ToolResult(id, $"This token does not carry the '{researchTool.RequiredScope()}' scope that '{name}' needs.", isError: true);
             }
 
-            var outcome = await researchTool.InvokeAsync(arguments, cancellationToken);
-            return ToolResult(id, outcome.Text, outcome.IsError);
+            var researched = (McpToolOutcome)(await researchTool.InvokeAsync(ToArguments(arguments, authorization: null), cancellationToken))!;
+            return ToolResult(id, researched.Text, researched.IsError);
         }
 
         // Every other tool is described by the API's manifest (its route, method and input schema): build the request from that.
@@ -150,7 +153,21 @@ public sealed class McpController(ApiForwardingClient api, IAuthorizationService
         }
 
         var function = tool.ToFunction(api);
-        var invocation = new AIFunctionArguments { Context = new Dictionary<object, object?> { [ApiForwardingFunction.AuthorizationKey] = Request.Headers.Authorization.ToString() } };
+        var invocation = ToArguments(arguments, Request.Headers.Authorization.ToString());
+
+        var forwarded = (McpToolOutcome)(await function.InvokeAsync(invocation, cancellationToken))!;
+        return ToolResult(id, forwarded.Text, forwarded.IsError);
+    }
+
+    /// <summary>The arguments of a call as the standard's input; the caller's Authorization header rides in the context for the tools that forward to the API.</summary>
+    private static AIFunctionArguments ToArguments(JsonElement arguments, string? authorization)
+    {
+        var invocation = new AIFunctionArguments();
+        if (authorization is not null)
+        {
+            invocation.Context = new Dictionary<object, object?> { [ApiForwardingFunction.AuthorizationKey] = authorization };
+        }
+
         if (arguments.ValueKind == JsonValueKind.Object)
         {
             foreach (var property in arguments.EnumerateObject())
@@ -159,8 +176,7 @@ public sealed class McpController(ApiForwardingClient api, IAuthorizationService
             }
         }
 
-        var forwarded = (McpToolOutcome)(await function.InvokeAsync(invocation, cancellationToken))!;
-        return ToolResult(id, forwarded.Text, forwarded.IsError);
+        return invocation;
     }
 
     /// <summary>One tool as the API's manifest (GET api/tools) describes it.</summary>

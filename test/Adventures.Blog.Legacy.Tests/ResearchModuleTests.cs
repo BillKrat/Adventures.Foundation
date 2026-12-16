@@ -1,6 +1,8 @@
 using Adventures.Blog.Legacy.Research;
 using Adventures.Mcp.WebApi;
 using Microsoft.Extensions.Configuration;
+using Adventures.Tools;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -19,10 +21,10 @@ public sealed class ResearchModuleTests
         services.AddBlogResearchTools();
         using var provider = services.BuildServiceProvider();
 
-        var registry = provider.GetRequiredService<McpOnlyToolRegistry>();
+        var registry = provider.GetRequiredService<ToolCatalog>();
 
-        Assert.NotEmpty(registry.Tools);
-        Assert.All(registry.Tools, tool => Assert.Equal(ResearchTools.Scope, tool.RequiredScope));
+        Assert.NotEmpty(registry.All);
+        Assert.All(registry.All, tool => Assert.Equal(ResearchTools.Scope, tool.RequiredScope()));
         Assert.NotNull(registry.Find("blogai_rows"));
     }
 
@@ -34,6 +36,6 @@ public sealed class ResearchModuleTests
         services.AddMcpGateway(new McpGatewayOptions());
         using var provider = services.BuildServiceProvider();
 
-        Assert.Empty(provider.GetRequiredService<McpOnlyToolRegistry>().Tools);
+        Assert.Empty(provider.GetRequiredService<ToolCatalog>().All);
     }
 }

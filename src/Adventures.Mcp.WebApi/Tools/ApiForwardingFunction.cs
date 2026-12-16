@@ -51,17 +51,7 @@ public sealed class ApiForwardingFunction : AIFunction
 
     protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
     {
-        var args = new JsonObject();
-        foreach (var pair in arguments)
-        {
-            args[pair.Key] = pair.Value switch
-            {
-                null => null,
-                JsonElement element => JsonNode.Parse(element.GetRawText()),
-                JsonNode node => node.DeepClone(),
-                _ => JsonSerializer.SerializeToNode(pair.Value),
-            };
-        }
+        var args = ToolArguments.ToJson(arguments);
 
         var missing = Required().Where(key => string.IsNullOrWhiteSpace(args[key]?.ToString())).ToList();
         if (missing.Count > 0)
