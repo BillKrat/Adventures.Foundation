@@ -25,6 +25,7 @@ public static class Rights
     public const string PagesRead = "pages.read";
     public const string PagesEdit = "pages.edit";
     public const string PagesPublish = "pages.publish";
+    public const string TaxonomyAdd = "taxonomy.add";
     public const string TaxonomyManage = "taxonomy.manage";
     public const string MediaUpload = "media.upload";
     public const string CommentsModerate = "comments.moderate";
@@ -56,7 +57,8 @@ public static class Rights
         new(PagesRead, "See the list of pages and open them."),
         new(PagesEdit, "Create, change and delete pages."),
         new(PagesPublish, "Publish and unpublish pages."),
-        new(TaxonomyManage, "Manage categories and tags."),
+        new(TaxonomyAdd, "Add a category or a tag while writing a post; not change or delete one."),
+        new(TaxonomyManage, "Manage categories and tags (includes adding)."),
         new(MediaUpload, "Upload images."),
         new(CommentsModerate, "Approve, unapprove and delete the comments readers write under posts."),
         new(CollaborationRead, "Read collaboration items and their conversations."),
@@ -103,7 +105,7 @@ public static class Rights
         return expanded;
     }
 
-    /// <summary>Adds what a right implies: an <c>.any</c> right carries its <c>.own</c> twin.</summary>
+    /// <summary>Adds what a right implies: an <c>.any</c> right carries its <c>.own</c> twin, and <c>taxonomy.manage</c> carries <c>taxonomy.add</c>.</summary>
     public static IReadOnlySet<string> Expand(IEnumerable<string> names)
     {
         var set = names.ToHashSet(StringComparer.Ordinal);
@@ -115,6 +117,11 @@ public static class Rights
         if (set.Contains(PostsDeleteAny))
         {
             set.Add(PostsDeleteOwn);
+        }
+
+        if (set.Contains(TaxonomyManage))
+        {
+            set.Add(TaxonomyAdd);
         }
 
         return set;

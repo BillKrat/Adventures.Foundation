@@ -94,6 +94,16 @@ public sealed class RightsTests : IAsyncLifetime
     }
 
     [Fact]
+    public void ManagingTaxonomyImpliesAddingToIt_ButAddingDoesNotImplyManaging()
+    {
+        Assert.Contains(Rights.TaxonomyAdd, Rights.Parse("taxonomy.manage"));
+        var adder = Rights.Parse("taxonomy.add");
+        Assert.Contains(Rights.TaxonomyAdd, adder);
+        Assert.DoesNotContain(Rights.TaxonomyManage, adder);
+        Assert.Contains(Rights.TaxonomyAdd, Rights.AllNames);
+    }
+
+    [Fact]
     public async Task ThePersonWhoSignedInAsTheLegacyAdministratorHasEveryRight_EvenWithoutAssignments()
     {
         var rights = await _services.GetRequiredService<IRightsResolver>().ResolveAsync("nobody-here", ["TenantAdmin"], DevMain);

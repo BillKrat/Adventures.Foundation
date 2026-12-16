@@ -24,7 +24,7 @@ public sealed class OwnVersusAnyTests
             Task.FromResult(held.Contains(right));
     }
 
-    private sealed class FakePresenter<T>(EntityFormModel? stored) : IEntityPresenter<T> where T : DynamicEntity
+    private sealed class FakePresenter<T>(EntityFormModel? stored, IReadOnlyList<EntityDataModel>? list = null) : IEntityPresenter<T> where T : DynamicEntity
     {
         public int Updates { get; private set; }
 
@@ -34,7 +34,7 @@ public sealed class OwnVersusAnyTests
 
         public Task<EntityFormModel?> GetNewFormAsync(CancellationToken cancellationToken = default) => Task.FromResult<EntityFormModel?>(null);
 
-        public Task<IReadOnlyList<EntityDataModel>> ListAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<EntityDataModel>>([]);
+        public Task<IReadOnlyList<EntityDataModel>> ListAsync(CancellationToken cancellationToken = default) => Task.FromResult(list ?? []);
 
         public Task<EntityGridModel> GetGridAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
@@ -66,7 +66,7 @@ public sealed class OwnVersusAnyTests
 
     private static (PostsController Controller, FakePresenter<Post> Presenter) Posts(string author, params string[] rights)
     {
-        var presenter = new FakePresenter<Post>(Form("p1", ("Author", author), ("Title", "T")));
+        var presenter = new FakePresenter<Post>(Form("p1", ("Author", author), ("Title", "T")), [new EntityDataModel("p1", new Dictionary<string, string?> { ["Slug"] = "my-post", ["Author"] = author })]);
         var users = new FakeUserPresenter { FormByUserName = Form("u-alice", ("UserName", "alice")) };
         var controller = new PostsController(presenter, null!, users, new HeldRights(rights));
         Sign(controller, "alice");
@@ -166,5 +166,43 @@ public sealed class OwnVersusAnyTests
         await controller.Update("g1", publish, CancellationToken.None);
 
         Assert.Equal(1, presenter.Updates);
+    }
+
+    private static (bool CanEdit, bool CanDelete) Reach(IActionResult answer)
+    {
+        var value = Assert.IsType<OkObjectResult>(answer).Value!;
+        return ((bool)value.GetType().GetProperty("canEdit")!.GetValue(value)!, (bool)value.GetType().GetProperty("canDelete")!.GetValue(value)!);
+    }
+
+    [Fact]
+    public async Task TheSlugLookupTellsAnAuthorWithOwnRightsThatTheirOwnPostMayBeChangedAndDeleted()
+    {
+        var (controller, _) = Posts("u-alice", Rights.PostsEditOwn, Rights.PostsDeleteOwn);
+
+        Assert.Equal((true, true), Reach(await controller.BySlug("my-post", CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task TheSlugLookupTellsAnAuthorWithOwnRightsThatSomeoneElsesPostMayNotBeTouched()
+    {
+        var (controller, _) = Posts("u-bob", Rights.PostsEditOwn, Rights.PostsDeleteOwn);
+
+        Assert.Equal((false, false), Reach(await controller.BySlug("my-post", CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task TheSlugLookupTellsAnEditorWithAnyRightsThatAnyPostMayBeChanged()
+    {
+        var (controller, _) = Posts("u-bob", Rights.PostsEditAny, Rights.PostsEditOwn, Rights.PostsDeleteOwn);
+
+        Assert.Equal((true, false), Reach(await controller.BySlug("my-post", CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task TheSlugLookupAnswersTheEditAndDeleteRightsSeparately()
+    {
+        var (controller, _) = Posts("u-alice", Rights.PostsEditOwn);
+
+        Assert.Equal((true, false), Reach(await controller.BySlug("my-post", CancellationToken.None)));
     }
 }

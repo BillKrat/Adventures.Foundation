@@ -48,13 +48,13 @@ public sealed class PagesController(IEntityPresenter<Page> presenter, IRightsAut
 /// <summary>Categories for administrators.</summary>
 [ApiController]
 [Route("api/categories")]
-[AdminRights(Read = Rights.PostsRead, Create = Rights.TaxonomyManage, Update = Rights.TaxonomyManage, Delete = Rights.TaxonomyManage)]
+[AdminRights(Read = Rights.PostsRead, Create = Rights.TaxonomyAdd, Update = Rights.TaxonomyManage, Delete = Rights.TaxonomyManage)]
 public sealed class CategoriesController(IEntityPresenter<Category> presenter) : AdminEntityControllerBase<Category>(presenter);
 
 /// <summary>Tags for administrators.</summary>
 [ApiController]
 [Route("api/tags")]
-[AdminRights(Read = Rights.PostsRead, Create = Rights.TaxonomyManage, Update = Rights.TaxonomyManage, Delete = Rights.TaxonomyManage)]
+[AdminRights(Read = Rights.PostsRead, Create = Rights.TaxonomyAdd, Update = Rights.TaxonomyManage, Delete = Rights.TaxonomyManage)]
 public sealed class TagsController(IEntityPresenter<Tag> presenter) : AdminEntityControllerBase<Tag>(presenter);
 
 /// <summary>
@@ -156,10 +156,31 @@ public sealed class PostsController(IEntityPresenter<Post> presenter, IPostBll p
     public Task<IActionResult> RequestChanges(string id, CancellationToken cancellationToken) =>
         GuardedAsync(async () => await posts.SetApprovalAsync(id, PostApproval.ChangesRequested, User.Identity?.Name, cancellationToken) ? (IActionResult)NoContent() : NotFound());
 
-    /// <summary>The id of the post with this slug (see <see cref="PagesController.BySlug"/>).</summary>
+    /// <summary>
+    /// The id of the post with this slug (see <see cref="PagesController.BySlug"/>), and whether the caller may change and delete it, so the reader offers
+    /// Edit and Delete on a post the person wrote even when they hold only the ".own" rights (the same own-versus-any rule the change itself applies).
+    /// </summary>
     [HttpGet("by-slug/{slug}")]
-    public async Task<IActionResult> BySlug(string slug, CancellationToken cancellationToken) =>
-        await SlugLookup.IdOfAsync(presenter, slug, cancellationToken) is { } id ? Ok(new { id }) : NotFound();
+    public async Task<IActionResult> BySlug(string slug, CancellationToken cancellationToken)
+    {
+        var post = (await presenter.ListAsync(cancellationToken)).FirstOrDefault(entity =>
+            entity.Values.TryGetValue("Slug", out var value) && string.Equals(value, slug, StringComparison.OrdinalIgnoreCase));
+        if (post?.EntityId is not { } id)
+        {
+            return NotFound();
+        }
+
+        var mine = await IsMineAsync(post.Values.GetValueOrDefault("Author"), cancellationToken);
+        var canEdit = await rights.IsAllowedAsync(User, Rights.PostsEditOwn, cancellationToken) && (mine || await rights.IsAllowedAsync(User, Rights.PostsEditAny, cancellationToken));
+        var canDelete = await rights.IsAllowedAsync(User, Rights.PostsDeleteOwn, cancellationToken) && (mine || await rights.IsAllowedAsync(User, Rights.PostsDeleteAny, cancellationToken));
+        return Ok(new { id, canEdit, canDelete });
+    }
+
+    private async Task<bool> IsMineAsync(string? authorId, CancellationToken cancellationToken)
+    {
+        var me = User.Identity?.Name is { Length: > 0 } name ? await users.GetFormByUserNameAsync(name, cancellationToken) : null;
+        return !string.IsNullOrEmpty(authorId) && me is not null && string.Equals(authorId, me.Entity.EntityId, StringComparison.Ordinal);
+    }
 
     [RequireRight(Rights.PostsEditAny)]
     [HttpPost("{id}/apply-revision")]
