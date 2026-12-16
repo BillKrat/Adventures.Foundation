@@ -61,8 +61,8 @@ reference graph so the layers cannot drift. Matching xUnit projects live in `tes
 - **`Adventures.MEF`** and **`Adventures.MEF.WebApi`**: the plug-in seam. Discovery from the host and an
   approved plug-in folder, per-tenant switches and settings, an in-process event bus, widgets, and the rules
   for plug-in routes and tools.
-- **`Adventures.Tools`**: `IAppTool` (name, description, input schema, scope, route), a selector chain with a
-  fallback, and the catalog an MCP server reads. It has no dependencies.
+- **`Adventures.Tools`**: tools as Microsoft's `AIFunction` (name, description, input schema; scope, plug-ins and route as `AdditionalProperties`), a selector chain with a
+  fallback, and the catalog an MCP server reads. Its one dependency is `Microsoft.Extensions.AI.Abstractions` (MIT).
 - **`Adventures.Client`**: a desktop and console client (sign-in session, remote presenter, view models) used by
   the WPF app in `ai-research-blog`.
 
