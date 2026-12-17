@@ -17,6 +17,13 @@ public sealed class ConversationControllerTests
     private sealed class RecordingConversation : IConversation
     {
         public (string PostId, string Author, string Kind, string Body)? Added;
+        public (string PostId, string Id, string Editor, string Kind, string Body)? Edited;
+
+        public Task<ConversationEntry?> EditAsync(string postId, string entryId, string editor, string kind, string body, CancellationToken cancellationToken = default)
+        {
+            Edited = (postId, entryId, editor, kind, body);
+            return Task.FromResult<ConversationEntry?>(entryId == "c1" ? new ConversationEntry(entryId, editor, kind, "2026-10-23T10:00:00.0000000+00:00", body, "2026-10-24T10:00:00.0000000+00:00") : null);
+        }
 
         public Task<IReadOnlyList<ConversationEntry>> ListAsync(string postId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ConversationEntry>>([new ConversationEntry("c1", "Claude", "Comment", "2026-10-23T10:00:00.0000000+00:00", "hi")]);
@@ -91,6 +98,49 @@ public sealed class ConversationControllerTests
         await controller.Add("p1", new NewConversationEntry("Approved", "Decision"), CancellationToken.None);
 
         Assert.Equal("Decision", conversation.Added!.Value.Kind);
+    }
+
+    [Theory]
+    [InlineData("Approval")]
+    [InlineData("ChangeRequest")]
+    public async Task AReplyLabelledAsAReviewNeedsTheReviewRight(string kind)
+    {
+        var (controller, conversation) = Build("Dev", Rights.CollaborationWrite);
+
+        var result = await controller.Add("p1", new NewConversationEntry("LGTM", kind), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, ((StatusCodeResult)result).StatusCode);
+        Assert.Null(conversation.Added);
+    }
+
+    [Fact]
+    public async Task Editing_UsesTheSignedInNameAsTheEditor()
+    {
+        var (controller, conversation) = Build("Admin");
+
+        var result = await controller.Edit("p1", "c1", new NewConversationEntry("fixed", "Question"), CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Equal(("p1", "c1", "Admin", "Question", "fixed"), conversation.Edited);
+    }
+
+    [Fact]
+    public async Task EditingAnEntryThatIsNotThere_IsNotFound()
+    {
+        var (controller, _) = Build("Admin");
+
+        Assert.IsType<NotFoundResult>(await controller.Edit("p1", "nope", new NewConversationEntry("x", "Comment"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task RelabellingAReplyAsADecisionNeedsTheReviewRight()
+    {
+        var (controller, conversation) = Build("Dev", Rights.CollaborationWrite);
+
+        var result = await controller.Edit("p1", "c1", new NewConversationEntry("Ship it", "Decision"), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, ((StatusCodeResult)result).StatusCode);
+        Assert.Null(conversation.Edited);
     }
 
     [Fact]

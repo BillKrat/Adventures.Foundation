@@ -31,6 +31,9 @@ public static class CollaborationConstants
 
     /// <summary>Seed 014 adds the Comment schema: the conversation under a post.</summary>
     public const string CommentsSeedName = "014-comments";
+
+    /// <summary>Seed 029 adds Edited to the Comment schema: when the author last corrected a reply.</summary>
+    public const string CommentEditedSeedName = "029-comment-edited";
 }
 
 /// <summary>The kinds of collaboration item; a kind selects the review rules (a Developer item is approved, a Research item is not).</summary>

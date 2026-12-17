@@ -31,6 +31,7 @@ public sealed class CollaborationTests : IAsyncLifetime
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-014-comments.nq"));
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-015-collaboration.nq"));
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-017-research.nq"));
+        await store.SeedFromFileAsync(Path.Combine(seeds, "seed-029-comment-edited.nq"));
         var quads = await store.QueryAsync();
 
         var services = new ServiceCollection();
@@ -193,6 +194,83 @@ public sealed class CollaborationTests : IAsyncLifetime
         Assert.Equal("collaboration", decision.Source);
         Assert.Equal("Decide this", decision.PostTitle);
         await Assert.ThrowsAsync<BusinessRuleException>(() => _conversation.AddAsync("no-such-id", "Admin", CommentKinds.Comment, "x"));
+    }
+
+    [Theory]
+    [InlineData("Question")]
+    [InlineData("Backlog")]
+    [InlineData("Approval")]
+    [InlineData("ChangeRequest")]
+    public async Task AReplyKeepsTheTypeItWasSentAs(string kind)
+    {
+        var item = await _authoring.CreateAsync("Claude", new CollaborationDraft("Typed"));
+
+        await _conversation.AddAsync(item.Id, "Admin", kind, "text");
+
+        Assert.Equal(kind, Assert.Single(await _conversation.ListAsync(item.Id)).Kind);
+    }
+
+    [Fact]
+    public async Task TheAuthorCanCorrectAReply_WhichKeepsItsPlaceAndSaysWhenItWasEdited()
+    {
+        var item = await _authoring.CreateAsync("Claude", new CollaborationDraft("Edit"));
+        var added = await _conversation.AddAsync(item.Id, "Admin", CommentKinds.Comment, "teh plan");
+        Assert.Null(added.Edited);
+
+        var edited = await _conversation.EditAsync(item.Id, added.Id, "admin", CommentKinds.Question, "  the plan?  ");
+
+        Assert.NotNull(edited);
+        var stored = Assert.Single(await _conversation.ListAsync(item.Id));
+        Assert.Equal((added.Id, "Admin", "Question", added.Created, "the plan?"), (stored.Id, stored.Author, stored.Kind, stored.Created, stored.Body));
+        Assert.False(string.IsNullOrEmpty(stored.Edited));
+    }
+
+    [Fact]
+    public async Task NobodyCorrectsSomeoneElsesReply()
+    {
+        var item = await _authoring.CreateAsync("Claude", new CollaborationDraft("Edit"));
+        var added = await _conversation.AddAsync(item.Id, "Admin", CommentKinds.Comment, "mine");
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _conversation.EditAsync(item.Id, added.Id, "Claude", CommentKinds.Comment, "yours now"));
+        Assert.Equal("mine", Assert.Single(await _conversation.ListAsync(item.Id)).Body);
+    }
+
+    [Theory]
+    [InlineData("Comment", "Approval")]
+    [InlineData("Comment", "ChangeRequest")]
+    [InlineData("Approval", "Comment")]
+    [InlineData("ChangeRequest", "Decision")]
+    [InlineData("Comment", "Nonsense")]
+    public async Task AnEditCannotMakeOrUnmakeAnApprovalOrAChangeRequest(string from, string to)
+    {
+        var item = await _authoring.CreateAsync("Claude", new CollaborationDraft("Edit"));
+        var added = await _conversation.AddAsync(item.Id, "Admin", from, "text");
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _conversation.EditAsync(item.Id, added.Id, "Admin", to, "text"));
+        Assert.Equal(from, Assert.Single(await _conversation.ListAsync(item.Id)).Kind);
+    }
+
+    [Fact]
+    public async Task AnApprovalNoteCanStillHaveItsTextCorrected_AndTheItemIsNotTouched()
+    {
+        var item = await _authoring.CreateAsync("Claude", new CollaborationDraft("Edit"));
+        var added = await _conversation.AddAsync(item.Id, "Admin", "Approval", "looks goood");
+
+        var edited = await _conversation.EditAsync(item.Id, added.Id, "Admin", "Approval", "looks good");
+
+        Assert.Equal("looks good", edited!.Body);
+        Assert.Equal(PostApproval.NeedsReview, (await _bll.GetAsync(item.Id))!.GetValue("Approval"));
+    }
+
+    [Fact]
+    public async Task AnEditIsRefusedWhenEmpty_AndFindsNothingUnderAnotherItem()
+    {
+        var item = await _authoring.CreateAsync("Claude", new CollaborationDraft("Edit"));
+        var other = await _authoring.CreateAsync("Claude", new CollaborationDraft("Other"));
+        var added = await _conversation.AddAsync(item.Id, "Admin", CommentKinds.Comment, "text");
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _conversation.EditAsync(item.Id, added.Id, "Admin", CommentKinds.Comment, "   "));
+        Assert.Null(await _conversation.EditAsync(other.Id, added.Id, "Admin", CommentKinds.Comment, "moved"));
     }
 
     [Fact]

@@ -6,24 +6,37 @@ namespace Adventures.Collaboration;
 /// <summary>One entry of the conversation under a post (see <see cref="IConversation"/>); its schema ships in Sql/seed/seed-014-comments.nq.</summary>
 public sealed class Comment(EntitySchema schema) : DynamicEntity(schema);
 
-/// <summary>The kinds of a conversation entry. A <see cref="Decision"/> is what the human recorded as decided; it is what a decisions page will list.</summary>
+/// <summary>
+/// The kinds of a conversation entry. A <see cref="Decision"/> is what the human recorded as decided; it is what the decisions page lists.
+/// <see cref="Approval"/> and <see cref="ChangeRequest"/> label the note sent with a review action; the label itself changes nothing on the item.
+/// </summary>
 public static class CommentKinds
 {
     public const string Comment = "Comment";
+    public const string Question = "Question";
+    public const string Backlog = "Backlog";
     public const string Decision = "Decision";
+    public const string Approval = "Approval";
+    public const string ChangeRequest = "ChangeRequest";
 
-    public static readonly IReadOnlyList<string> All = [Comment, Decision];
+    public static readonly IReadOnlyList<string> All = [Comment, Question, Backlog, Decision, Approval, ChangeRequest];
+
+    /// <summary>The kinds only someone who may review can write.</summary>
+    public static readonly IReadOnlyList<string> NeedReview = [Decision, Approval, ChangeRequest];
+
+    /// <summary>The kinds that are set once, when the reply is sent with its review action: an edit neither makes nor unmakes them.</summary>
+    public static readonly IReadOnlyList<string> Fixed = [Approval, ChangeRequest];
 }
 
 /// <summary>One entry of a post's conversation, as the reader of it sees it.</summary>
-public sealed record ConversationEntry(string Id, string Author, string Kind, string Created, string Body);
+public sealed record ConversationEntry(string Id, string Author, string Kind, string Created, string Body, string? Edited = null);
 
 /// <summary>A decision with the post it was recorded under.</summary>
 public sealed record DecisionEntry(string Id, string PostId, string PostTitle, string PostSlug, string Author, string Created, string Body, string Source = "post");
 
 /// <summary>
-/// The durable record of the conversation about a post: who said what, when, and which statements were decisions. Entries are only
-/// added (never edited or removed here), oldest first, so the thread reads as it happened. The host decides who may call it.
+/// The durable record of the conversation about a post: who said what, when, and which statements were decisions. Entries are never
+/// removed, only their author can correct them, and they read oldest first, so the thread reads as it happened. The host decides who may call it.
 /// </summary>
 public interface IConversation
 {
@@ -32,6 +45,12 @@ public interface IConversation
 
     /// <summary>Adds an entry. Refused (a business-rule error) for a missing post, an unknown kind, an empty text or a text over <see cref="Conversation.MaxBodyLength"/>.</summary>
     Task<ConversationEntry> AddAsync(string postId, string author, string kind, string body, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Corrects an entry: its text and, among the kinds that are not <see cref="CommentKinds.Fixed"/>, its kind. Null when this conversation has no
+    /// such entry. Refused (a business-rule error) when <paramref name="editor"/> is not its author, or for what <see cref="AddAsync"/> refuses.
+    /// </summary>
+    Task<ConversationEntry?> EditAsync(string postId, string entryId, string editor, string kind, string body, CancellationToken cancellationToken = default);
 
     /// <summary>Every entry of kind Decision across all posts, newest first, each with the post it belongs to (a post that no longer exists is skipped).</summary>
     Task<IReadOnlyList<DecisionEntry>> ListDecisionsAsync(CancellationToken cancellationToken = default);
@@ -70,17 +89,7 @@ public sealed class Conversation(IEntityBll<Comment> comments, IEnumerable<IConv
 
     public async Task<ConversationEntry> AddAsync(string postId, string author, string kind, string body, CancellationToken cancellationToken = default)
     {
-        if (!CommentKinds.All.Contains(kind, StringComparer.Ordinal))
-        {
-            throw new Adventures.Common.Exceptions.BusinessRuleException($"The kind must be one of: {string.Join(", ", CommentKinds.All)}.");
-        }
-
-        var text = body?.Trim() ?? string.Empty;
-        if (text.Length == 0 || text.Length > MaxBodyLength)
-        {
-            throw new Adventures.Common.Exceptions.BusinessRuleException($"The text must be between 1 and {MaxBodyLength} characters.");
-        }
-
+        var text = Validated(kind, body);
         if (await TargetAsync(postId, cancellationToken).ConfigureAwait(false) is null)
         {
             throw new Adventures.Common.Exceptions.BusinessRuleException("The post or collaboration item does not exist.");
@@ -94,6 +103,50 @@ public sealed class Conversation(IEntityBll<Comment> comments, IEnumerable<IConv
         comment.Set("Created", Guid.NewGuid().ToString(), DateTimeOffset.UtcNow);
         comment.Set("Body", Guid.NewGuid().ToString(), text);
         return ToEntry(await comments.CreateAsync(comment, cancellationToken).ConfigureAwait(false));
+    }
+
+    public async Task<ConversationEntry?> EditAsync(string postId, string entryId, string editor, string kind, string body, CancellationToken cancellationToken = default)
+    {
+        var text = Validated(kind, body);
+        var comment = (await comments.ListAsync(cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(c => string.Equals(c.EntityId?.Value, entryId, StringComparison.Ordinal) && string.Equals(c.GetValue("Post") as string, postId, StringComparison.Ordinal));
+        if (comment is null)
+        {
+            return null;
+        }
+
+        var current = ToEntry(comment);
+        if (!string.Equals(current.Author, editor, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new Adventures.Common.Exceptions.BusinessRuleException("Only the person who wrote a reply can edit it.");
+        }
+
+        if (kind != current.Kind && (CommentKinds.Fixed.Contains(kind, StringComparer.Ordinal) || CommentKinds.Fixed.Contains(current.Kind, StringComparer.Ordinal)))
+        {
+            throw new Adventures.Common.Exceptions.BusinessRuleException("An approval or a change request is made by sending it; editing a reply cannot make or undo one.");
+        }
+
+        comment.Set("Kind", Guid.NewGuid().ToString(), kind);
+        comment.Set("Body", Guid.NewGuid().ToString(), text);
+        comment.Set("Edited", Guid.NewGuid().ToString(), DateTimeOffset.UtcNow);
+        await comments.UpdateAsync(comment, cancellationToken).ConfigureAwait(false);
+        return ToEntry(comment);
+    }
+
+    private static string Validated(string kind, string body)
+    {
+        if (!CommentKinds.All.Contains(kind, StringComparer.Ordinal))
+        {
+            throw new Adventures.Common.Exceptions.BusinessRuleException($"The kind must be one of: {string.Join(", ", CommentKinds.All)}.");
+        }
+
+        var text = body?.Trim() ?? string.Empty;
+        if (text.Length == 0 || text.Length > MaxBodyLength)
+        {
+            throw new Adventures.Common.Exceptions.BusinessRuleException($"The text must be between 1 and {MaxBodyLength} characters.");
+        }
+
+        return text;
     }
 
     public async Task<IReadOnlyList<DecisionEntry>> ListDecisionsAsync(CancellationToken cancellationToken = default)
@@ -136,5 +189,6 @@ public sealed class Conversation(IEntityBll<Comment> comments, IEnumerable<IConv
         comment.GetValue("Author") as string ?? string.Empty,
         comment.GetValue("Kind") as string ?? CommentKinds.Comment,
         comment.GetValue("Created") is DateTimeOffset created ? created.ToString("O") : string.Empty,
-        comment.GetValue("Body") as string ?? string.Empty);
+        comment.GetValue("Body") as string ?? string.Empty,
+        comment.GetValue("Edited") is DateTimeOffset edited ? edited.ToString("O") : null);
 }

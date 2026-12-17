@@ -13,7 +13,7 @@ public sealed record NewConversationEntry(string? Text, string? Kind);
 
 /// <summary>
 /// The conversation under a post for administrators: read it, and add to it as the signed-in user (the author and the time are the
-/// server's, never the caller's). Entries are only added; a decision is an entry of kind Decision that the human records.
+/// server's, never the caller's), or correct a reply of one's own. A decision is an entry of kind Decision that the human records.
 /// </summary>
 [ApiController]
 [Route("api/posts/{postId}/comments")]
@@ -32,8 +32,7 @@ public sealed class ConversationController(IConversation conversation, IRightsAu
     {
         var kind = string.IsNullOrWhiteSpace(entry.Kind) ? CommentKinds.Comment : entry.Kind;
 
-        // a decision is the human's word: recording one needs the review right, not only the right to comment
-        if (string.Equals(kind, CommentKinds.Decision, StringComparison.Ordinal) && !await authorizer.IsAllowedAsync(User, Rights.CollaborationReview, cancellationToken))
+        if (!await MayWriteAsync(kind, cancellationToken))
         {
             return StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -42,6 +41,26 @@ public sealed class ConversationController(IConversation conversation, IRightsAu
             StatusCodes.Status201Created,
             await conversation.AddAsync(postId, User.Identity?.Name ?? "unknown", kind, entry.Text ?? string.Empty, cancellationToken)));
     }
+
+    /// <summary>Corrects a reply. Only its author can (the conversation enforces it), and editing never runs a review action.</summary>
+    [RequireRight(Rights.CollaborationWrite)]
+    [HttpPut("{entryId}")]
+    public async Task<IActionResult> Edit(string postId, string entryId, [FromBody] NewConversationEntry entry, CancellationToken cancellationToken)
+    {
+        var kind = string.IsNullOrWhiteSpace(entry.Kind) ? CommentKinds.Comment : entry.Kind;
+        if (!await MayWriteAsync(kind, cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        return await GuardedAsync(async () => await conversation.EditAsync(postId, entryId, User.Identity?.Name ?? "unknown", kind, entry.Text ?? string.Empty, cancellationToken) is { } edited
+            ? (IActionResult)Ok(edited)
+            : NotFound());
+    }
+
+    // a decision is the human's word, and so is a reply that reads as an approval or a change request: the right to comment is not enough
+    private async Task<bool> MayWriteAsync(string kind, CancellationToken cancellationToken) =>
+        !CommentKinds.NeedReview.Contains(kind, StringComparer.Ordinal) || await authorizer.IsAllowedAsync(User, Rights.CollaborationReview, cancellationToken);
 }
 
 /// <summary>The decisions page for administrators: every entry the human recorded as a decision, across all posts, newest first, each with its post.</summary>
