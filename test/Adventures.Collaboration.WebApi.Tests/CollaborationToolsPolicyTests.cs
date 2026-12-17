@@ -27,7 +27,7 @@ public sealed class CollaborationToolsPolicyTests
     public void The_authoring_routes_are_the_documented_ones()
     {
         Assert.Equal(
-            ["add_collaboration_comment", "create_collaboration_item", "get_collaboration_item", "list_collaboration", "list_collaboration_comments", "list_my_collaboration", "update_collaboration_item"],
+            ["add_collaboration_comment", "create_collaboration_item", "edit_collaboration_comment", "get_collaboration_item", "list_collaboration", "list_collaboration_comments", "list_my_collaboration", "update_collaboration_item"],
             CollaborationAuthoringTools.All.Select(t => t.Name).Order(StringComparer.Ordinal));
     }
 }

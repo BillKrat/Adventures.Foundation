@@ -82,6 +82,9 @@ public static class FeatureEntityRegistrations
         services.AddNQuadEntityRepository(
             SchemaDal.Load(quads, CollaborationConstants.SchemaIri), CollaborationConstants.BaseIri, CollaborationConstants.TypeIri,
             CollaborationConstants.DefaultGraph, s => new CollaborationItem(s), tenantScoped: true);
+        services.AddNQuadEntityRepository(
+            SchemaDal.Load(quads, CollaborationConstants.TagSchemaIri), CollaborationConstants.TagBaseIri, CollaborationConstants.TagTypeIri,
+            CollaborationConstants.DefaultGraph, s => new CollaborationTag(s), tenantScoped: true);
         return services;
     }
 

@@ -79,7 +79,7 @@ public sealed class CollaborationController(IEntityPresenter<CollaborationItem> 
 
     /// <summary>The grid can be filtered by Kind (all kinds when no filter is chosen).</summary>
     protected override EntityGridModel DecorateGrid(EntityGridModel grid) =>
-        grid with { Filters = [new GridFilter("Kind", "Kind", CollaborationKinds.All)] };
+        grid with { Filters = [new GridFilter("Kind", "Kind", CollaborationKinds.All), .. grid.Filters ?? []] };
 
     private static readonly string[] DeveloperOnly = ["Branch", "Repos", "Approval", "ApprovedBy", "ApprovedAt"];
     private static readonly string[] ResearchOnly = ["Sources", "Findings", "Status"];
@@ -183,6 +183,13 @@ public sealed class CollaborationController(IEntityPresenter<CollaborationItem> 
         GuardedAsync(async () => (IActionResult)Ok(await migration.RunAsync(apply, cancellationToken)));
 }
 
+/// <summary>The tags of collaboration items for administrators: the six standard admin actions and nothing more.</summary>
+[ApiController]
+[Route("api/collaboration-tags")]
+[AdminRights(Read = Rights.CollaborationRead, Create = Rights.CollaborationWrite, Update = Rights.CollaborationWrite, Delete = Rights.CollaborationWrite)]
+[RequiresPlugin(CollaborationPlugins.DeveloperCollaboration, CollaborationPlugins.ResearchCollaboration)]
+public sealed class CollaborationTagsController(IEntityPresenter<CollaborationTag> presenter) : AdminEntityControllerBase<CollaborationTag>(presenter);
+
 /// <summary>The collaboration authoring surface for Claude (scope <c>content.draft</c>), next to the posts one: create items, list them all, read and revise any item and use any conversation (the human's items too: human decision 2026-11-24). It cannot approve or decide, and changing someone else's item leaves a note in its conversation.</summary>
 [ApiController]
 [Route("api/author/collaboration")]
@@ -224,4 +231,8 @@ public sealed class CollaborationAuthoringController(ICollaborationAuthoring aut
     [HttpPost("{id}/comments")]
     public Task<IActionResult> AddComment(string id, [FromBody] NewConversationEntry entry, CancellationToken cancellationToken) =>
         GuardedAsync(async () => (IActionResult)StatusCode(StatusCodes.Status201Created, await authoring.AddCommentAsync(Author, id, entry.Text ?? string.Empty, cancellationToken)));
+
+    [HttpPut("{id}/comments/{commentId}")]
+    public Task<IActionResult> EditComment(string id, string commentId, [FromBody] NewConversationEntry entry, CancellationToken cancellationToken) =>
+        GuardedAsync(async () => await authoring.EditCommentAsync(Author, id, commentId, entry.Text ?? string.Empty, cancellationToken) is { } edited ? Ok(edited) : NotFound());
 }

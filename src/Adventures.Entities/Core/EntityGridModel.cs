@@ -87,7 +87,8 @@ public static class EntityGridPager
         if (filterField is not null)
         {
             // an unknown filter field is ignored, like an unknown sort field
-            all = all.Where(e => string.Equals(SchemaTypeConverter.Format(e.GetValue(filterField)), q.FilterValue, StringComparison.OrdinalIgnoreCase)).ToList();
+            // a field with several values (tags) matches when any one of them does
+            all = all.Where(e => e.GetValues(filterField).Any(value => string.Equals(SchemaTypeConverter.Format(value), q.FilterValue, StringComparison.OrdinalIgnoreCase))).ToList();
         }
 
         var sortField = q.Sort is null ? null : schema.Fields.Values.FirstOrDefault(f => f.Name.Equals(q.Sort, StringComparison.OrdinalIgnoreCase))?.Name;

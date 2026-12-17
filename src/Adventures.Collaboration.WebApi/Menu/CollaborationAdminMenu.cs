@@ -21,6 +21,7 @@ public static class CollaborationAdminMenu
     {
         services.AddAdminMenuItems(
             new AdminMenuItemDefinition("Collaboration", "collaboration", "Collaboration", "/admin/collaboration", "forum", RequiredRight: Rights.CollaborationRead, Order: 1, AnyOfPlugins: [CollaborationPlugins.DeveloperCollaboration, CollaborationPlugins.ResearchCollaboration]),
+            new AdminMenuItemDefinition("Collaboration", "collaboration-tags", "Tags", "/admin/collaboration-tags", "sell", RequiredRight: Rights.CollaborationRead, Order: 3, AnyOfPlugins: [CollaborationPlugins.DeveloperCollaboration, CollaborationPlugins.ResearchCollaboration]),
             new AdminMenuItemDefinition("Collaboration", "decisions", "Decisions", "/admin/decisions", "gavel", RequiredRight: Rights.DecisionsRead, Order: 2, AnyOfPlugins: [CollaborationPlugins.Decisions]),
             new AdminMenuItemDefinition("Custom", "plugins", "Plugins", "/admin/plugins", "extension", RequiredRight: Rights.PluginsManage, Order: 1));
         services.AddAdminCount<CollaborationWaitingCount>();

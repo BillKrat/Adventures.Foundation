@@ -22,6 +22,9 @@ public static class CollaborationServiceCollectionExtensions
         }
 
         services.AddScoped<IEntityBll<Comment>>(p => new EntityBll<Comment>(p.GetRequiredService<IEntityDal<Comment>>()));
+        services.AddScoped<IEntityBll<CollaborationTag>>(p => new CollaborationTagBll(p.GetRequiredService<IEntityDal<CollaborationTag>>()));
+        services.AddScoped<IEntityPresenter<CollaborationTag>>(p => new EntityPresenter<CollaborationTag>(
+            p.GetRequiredService<IEntityBll<CollaborationTag>>(), p.GetRequiredService<EntitySchemaOf<CollaborationTag>>().Schema, s => new CollaborationTag(s), p.GetService<IEntityRelationProvider>()));
         services.AddScoped<IConversation, Conversation>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IConversationTarget, CollaborationConversationTarget>());
         services.AddScoped<ICollaborationBll, CollaborationBll>();

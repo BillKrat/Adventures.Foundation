@@ -32,6 +32,7 @@ public sealed class CollaborationTests : IAsyncLifetime
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-015-collaboration.nq"));
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-017-research.nq"));
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-029-comment-edited.nq"));
+        await store.SeedFromFileAsync(Path.Combine(seeds, "seed-030-collaboration-tags.nq"));
         var quads = await store.QueryAsync();
 
         var services = new ServiceCollection();
@@ -47,6 +48,8 @@ public sealed class CollaborationTests : IAsyncLifetime
         services.AddScoped<IConversationTarget, CollaborationConversationTarget>();
         services.AddNQuadEntityRepository(SchemaDal.Load(quads, UserConstants.SchemaIri), UserConstants.BaseIri, UserConstants.TypeIri, UserConstants.DefaultGraph, s => new User(s));
         services.AddNQuadEntityRepository(SchemaDal.Load(quads, CollaborationConstants.SchemaIri), CollaborationConstants.BaseIri, CollaborationConstants.TypeIri, CollaborationConstants.DefaultGraph, s => new CollaborationItem(s));
+        services.AddNQuadEntityRepository(SchemaDal.Load(quads, CollaborationConstants.TagSchemaIri), CollaborationConstants.TagBaseIri, CollaborationConstants.TagTypeIri, CollaborationConstants.DefaultGraph, s => new CollaborationTag(s));
+        services.AddScoped<IEntityBll<CollaborationTag>>(p => new CollaborationTagBll(new EntityDal<CollaborationTag>(p.GetRequiredService<IEntityRepository<CollaborationTag>>())));
         services.AddNQuadRelations();
         services.AddScoped<IPostBll, PostBll>();
         services.AddScoped<ICollaborationBll, CollaborationBll>();
@@ -74,6 +77,90 @@ public sealed class CollaborationTests : IAsyncLifetime
         Assert.Equal([created.Id], (await _authoring.ListMineAsync("Claude")).Select(i => i.Id));
         Assert.Empty(await _authoring.ListMineAsync("Admin"));
         Assert.Empty(await _posts.ListAsync());
+    }
+
+    [Fact]
+    public async Task AnItemCanBeTaggedByName_AMissingTagIsCreatedOnce_AndTheSummaryNamesThem()
+    {
+        var first = await _authoring.CreateAsync("Claude", new CollaborationDraft("One", Tags: ["Beta", " beta ", "Docs"]));
+        var second = await _authoring.CreateAsync("Claude", new CollaborationDraft("Two", Tags: ["BETA"]));
+
+        Assert.Equal(["Beta", "Docs"], first.Tags);
+        Assert.Equal(["Beta"], second.Tags);
+        Assert.Equal(2, (await _services.GetRequiredService<IEntityBll<CollaborationTag>>().ListAsync()).Count);
+        Assert.Equal(["Beta"], (await _authoring.ListAllAsync("Claude")).Single(i => i.Id == second.Id).Tags);
+    }
+
+    [Fact]
+    public async Task TagsGivenReplaceTheOldOnes_TagsLeftOutStay_AndAnEmptyListRemovesThem()
+    {
+        var created = await _authoring.CreateAsync("Claude", new CollaborationDraft("One", Tags: ["Beta", "Docs"]));
+
+        Assert.Equal(["Beta", "Docs"], (await _authoring.UpdateAsync("Claude", created.Id, new CollaborationDraft(Content: "x")))!.Tags);
+        Assert.Equal(["Docs"], (await _authoring.UpdateAsync("Claude", created.Id, new CollaborationDraft(Tags: ["Docs"])))!.Tags);
+        Assert.Empty((await _authoring.UpdateAsync("Claude", created.Id, new CollaborationDraft(Tags: [])))!.Tags!);
+    }
+
+    [Fact]
+    public async Task TaggingAloneKeepsAnApproval_ButTaggingWithAChangeDoesNot()
+    {
+        var created = await _authoring.CreateAsync("Claude", new CollaborationDraft("Review me"));
+        Assert.True(await _bll.SetApprovalAsync(created.Id, PostApproval.Approved, "Admin"));
+
+        Assert.Equal(PostApproval.Approved, (await _authoring.UpdateAsync("Claude", created.Id, new CollaborationDraft(Tags: ["Beta"])))!.Approval);
+        Assert.Equal(PostApproval.NeedsReview, (await _authoring.UpdateAsync("Claude", created.Id, new CollaborationDraft(Content: "new", Tags: ["Beta"])))!.Approval);
+    }
+
+    [Fact]
+    public async Task ATagNameIsUnique_WhateverTheCase_AndCannotHoldAComma()
+    {
+        var tags = _services.GetRequiredService<IEntityBll<CollaborationTag>>();
+        var schema = SchemaDal.Load(await _services.GetRequiredService<INQuadStore>().QueryAsync(), CollaborationConstants.TagSchemaIri);
+        CollaborationTag Named(string name)
+        {
+            var tag = new CollaborationTag(schema);
+            tag.Set("Id", Guid.NewGuid().ToString(), Guid.NewGuid());
+            tag.Set("Name", Guid.NewGuid().ToString(), name);
+            return tag;
+        }
+
+        await tags.CreateAsync(Named("Beta"));
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => tags.CreateAsync(Named("beta")));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => tags.CreateAsync(Named("a,b")));
+    }
+
+    [Fact]
+    public async Task TheListFiltersByATagName_AndOffersTheTagsThereAre()
+    {
+        var beta = await _authoring.CreateAsync("Claude", new CollaborationDraft("In beta", Tags: ["Docs", "Beta"]));
+        await _authoring.CreateAsync("Claude", new CollaborationDraft("Not in beta", Tags: ["Docs"]));
+        await _authoring.CreateAsync("Claude", new CollaborationDraft("Untagged"));
+        var schema = new EntitySchemaOf<CollaborationItem>(SchemaDal.Load(await _services.GetRequiredService<INQuadStore>().QueryAsync(), CollaborationConstants.SchemaIri));
+        var presenter = new CollaborationPresenter(_bll, schema, _services.GetRequiredService<IEntityRelationProvider>(), _services.GetRequiredService<IEntityBll<CollaborationTag>>());
+
+        var grid = await presenter.GetGridAsync(new EntityGridQuery(Filter: "Tags", FilterValue: "Beta"));
+        var row = Assert.Single(grid.Rows);
+        Assert.Equal(beta.Id, row.EntityId);
+        Assert.Equal("Beta", grid.Paging!.FilterValue);
+        Assert.Equal(["Beta", "Docs"], Assert.Single(grid.Filters!, f => f.Field == "Tags").Choices);
+        Assert.Equal(3, (await presenter.GetGridAsync(new EntityGridQuery())).Rows.Count);
+        Assert.Empty((await presenter.GetGridAsync(new EntityGridQuery(Filter: "Tags", FilterValue: "No such tag"))).Rows);
+    }
+
+    [Fact]
+    public async Task TheAuthoringAccountCanCorrectItsOwnReply_AndNobodyElses()
+    {
+        var item = await _authoring.CreateAsync("Admin", new CollaborationDraft("Review"));
+        var mine = await _authoring.AddCommentAsync("Claude", item.Id, "Tests: 12 pased");
+        var humans = await _conversation.AddAsync(item.Id, "Admin", CommentKinds.Comment, "Thanks");
+
+        var edited = await _authoring.EditCommentAsync("Claude", item.Id, mine.Id, "Tests: 12 passed");
+
+        Assert.Equal("Tests: 12 passed", edited!.Body);
+        Assert.NotNull(edited.Edited);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.EditCommentAsync("Claude", item.Id, humans.Id, "No thanks"));
+        Assert.Null(await _authoring.EditCommentAsync("Claude", item.Id, "no-such-reply", "x"));
     }
 
     [Fact]

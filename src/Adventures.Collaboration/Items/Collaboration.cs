@@ -34,6 +34,12 @@ public static class CollaborationConstants
 
     /// <summary>Seed 029 adds Edited to the Comment schema: when the author last corrected a reply.</summary>
     public const string CommentEditedSeedName = "029-comment-edited";
+
+    /// <summary>Seed 030 adds the CollaborationTag schema and the Tags field of an item.</summary>
+    public const string TagsSeedName = "030-collaboration-tags";
+    public const string TagSchemaIri = "https://schema.global-webnet.com/collaboration/CollaborationTag";
+    public const string TagBaseIri = "https://global-webnet.com/id/collaboration-tag/";
+    public const string TagTypeIri = "https://global-webnet.com/ontology/collaboration#CollaborationTag";
 }
 
 /// <summary>The kinds of collaboration item; a kind selects the review rules (a Developer item is approved, a Research item is not).</summary>
@@ -166,9 +172,40 @@ public sealed class CollaborationBll(IEntityDal<CollaborationItem> items, IPlugi
 }
 
 /// <summary>The presenter of collaboration items: the review state is shown but never accepted from a form (the server sets it).</summary>
-public sealed class CollaborationPresenter(ICollaborationBll bll, EntitySchemaOf<CollaborationItem> schema, IEntityRelationProvider? relations = null)
+public sealed class CollaborationPresenter(ICollaborationBll bll, EntitySchemaOf<CollaborationItem> schema, IEntityRelationProvider? relations = null, IEntityBll<CollaborationTag>? tags = null)
     : EntityPresenter<CollaborationItem>(bll, schema.Schema, s => new CollaborationItem(s), relations)
 {
+    private const string TagsField = "Tags";
+
+    /// <summary>The list can be filtered by a tag. A person picks the tag by name and the items hold its id, so the name is translated on the way in and back on the way out.</summary>
+    public override async Task<EntityGridModel> GetGridAsync(EntityGridQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (tags is null)
+        {
+            return await base.GetGridAsync(query, cancellationToken).ConfigureAwait(false);
+        }
+
+        var all = await tags.ListAsync(cancellationToken).ConfigureAwait(false);
+        var q = query.Normalized();
+        string? chosen = null;
+        if (string.Equals(q.Filter, TagsField, StringComparison.OrdinalIgnoreCase))
+        {
+            chosen = q.FilterValue;
+            var match = all.FirstOrDefault(t => string.Equals(t.GetValue("Name") as string, chosen, StringComparison.OrdinalIgnoreCase));
+            query = query with { FilterValue = match?.EntityId?.Value ?? Guid.Empty.ToString() };
+        }
+
+        var grid = await base.GetGridAsync(query, cancellationToken).ConfigureAwait(false);
+        if (chosen is not null && grid.Paging is { } paging)
+        {
+            grid = grid with { Paging = paging with { FilterValue = chosen } };
+        }
+
+        var names = all.Select(t => t.GetValue("Name") as string).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList();
+        return names.Count == 0 ? grid : grid with { Filters = [new GridFilter(TagsField, TagsField, names)] };
+    }
+
     private static readonly HashSet<string> Managed = new(["Approval", "ApprovedBy", "ApprovedAt", "DateCreated", "Status"], StringComparer.OrdinalIgnoreCase);
 
     protected override IReadOnlySet<string> ServerManagedFields => Managed;
@@ -184,11 +221,11 @@ public sealed class CollaborationPresenter(ICollaborationBll bll, EntitySchemaOf
 
 /// <summary>One collaboration item as the authoring surface reports it.</summary>
 public sealed record CollaborationSummary(
-    string Id, string Title, string Kind, string? Approval, string? Branch, string? Repos, string? DateCreated, string? Status = null, bool? Mine = null);
+    string Id, string Title, string Kind, string? Approval, string? Branch, string? Repos, string? DateCreated, string? Status = null, bool? Mine = null, IReadOnlyList<string>? Tags = null);
 
 /// <summary>What an author supplies for a collaboration item.</summary>
 public sealed record CollaborationDraft(
-    string? Title = null, string? Content = null, string? Kind = null, string? Branch = null, string? Repos = null, string? Sources = null, string? Findings = null);
+    string? Title = null, string? Content = null, string? Kind = null, string? Branch = null, string? Repos = null, string? Sources = null, string? Findings = null, IReadOnlyList<string>? Tags = null);
 
 /// <summary>One collaboration item with its text; a body longer than the cap is cut and <see cref="Truncated"/> says so.</summary>
 public sealed record CollaborationDetail(CollaborationSummary Summary, string? Content, string? Sources, string? Findings, bool Truncated);
@@ -217,11 +254,15 @@ public interface ICollaborationAuthoring
     Task<IReadOnlyList<ConversationEntry>> ListCommentsAsync(string authorUserName, string itemId, CancellationToken cancellationToken = default);
 
     Task<ConversationEntry> AddCommentAsync(string authorUserName, string itemId, string text, CancellationToken cancellationToken = default);
+
+    /// <summary>Corrects a reply the authoring account wrote itself; null when the item has no such reply, refused when somebody else wrote it.</summary>
+    Task<ConversationEntry?> EditCommentAsync(string authorUserName, string itemId, string commentId, string text, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Implementation of <see cref="ICollaborationAuthoring"/> over the collaboration rules and the shared conversation.</summary>
 public sealed class CollaborationAuthoring(
-    ICollaborationBll items, EntitySchemaOf<CollaborationItem> schema, IUserPresenter users, IConversation conversation) : ICollaborationAuthoring
+    ICollaborationBll items, EntitySchemaOf<CollaborationItem> schema, IUserPresenter users, IConversation conversation,
+    IEntityBll<CollaborationTag>? tags = null, EntitySchemaOf<CollaborationTag>? tagSchema = null) : ICollaborationAuthoring
 {
     public async Task<CollaborationSummary> CreateAsync(string authorUserName, CollaborationDraft draft, CancellationToken cancellationToken = default)
     {
@@ -237,7 +278,9 @@ public sealed class CollaborationAuthoring(
         item.Set("Title", Guid.NewGuid().ToString(), draft.Title.Trim());
         item.Set("Author", Guid.NewGuid().ToString(), authorId);
         Apply(item, draft);
-        return Summarise(await items.CreateAsync(item, cancellationToken).ConfigureAwait(false));
+        await ApplyTagsAsync(item, draft.Tags, cancellationToken).ConfigureAwait(false);
+        var created = await items.CreateAsync(item, cancellationToken).ConfigureAwait(false);
+        return Summarise(created, await TagNamesAsync(cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<CollaborationSummary?> UpdateAsync(string authorUserName, string itemId, CollaborationDraft draft, CancellationToken cancellationToken = default)
@@ -257,7 +300,10 @@ public sealed class CollaborationAuthoring(
 
         // the kind is fixed when the item is created
         Apply(item, draft with { Kind = null });
-        if (string.Equals(item.GetValue("Kind") as string, CollaborationKinds.Developer, StringComparison.Ordinal))
+        await ApplyTagsAsync(item, draft.Tags, cancellationToken).ConfigureAwait(false);
+        // tags only sort the item into a set; they change nothing a reviewer approved
+        var onlyTags = draft.Tags is not null && draft == new CollaborationDraft(Tags: draft.Tags);
+        if (!onlyTags && string.Equals(item.GetValue("Kind") as string, CollaborationKinds.Developer, StringComparison.Ordinal))
         {
             // the author changed it: an earlier approval or request for changes no longer describes it
             item.Set("Approval", Guid.NewGuid().ToString(), PostApproval.NeedsReview);
@@ -269,22 +315,23 @@ public sealed class CollaborationAuthoring(
         if (!string.Equals(item.GetValue("Author") as string, authorId, StringComparison.Ordinal))
         {
             // not the AI's own item: the person who wrote it sees, in the conversation, that and what the AI changed
-            var named = new[] { (draft.Title, "title"), (draft.Content, "content"), (draft.Branch, "branch"), (draft.Repos, "repos"), (draft.Sources, "sources"), (draft.Findings, "findings") }
+            var named = new[] { (draft.Title, "title"), (draft.Content, "content"), (draft.Branch, "branch"), (draft.Repos, "repos"), (draft.Sources, "sources"), (draft.Findings, "findings"), (draft.Tags is null ? null : string.Join(", ", draft.Tags), "tags") }
                 .Where(x => !string.IsNullOrWhiteSpace(x.Item1) || (x.Item1 is not null && x.Item2 != "title"))
                 .Select(x => x.Item2)
                 .ToList();
             await conversation.AddAsync(itemId, authorUserName, CommentKinds.Comment, $"Edited by {authorUserName} (this item was written by someone else). Changed: {(named.Count == 0 ? "nothing" : string.Join(", ", named))}.", cancellationToken).ConfigureAwait(false);
         }
 
-        return Summarise(item, authorId);
+        return Summarise(item, await TagNamesAsync(cancellationToken).ConfigureAwait(false), authorId);
     }
 
     public async Task<IReadOnlyList<CollaborationSummary>> ListMineAsync(string authorUserName, CancellationToken cancellationToken = default)
     {
         var authorId = await AuthorIdAsync(authorUserName, cancellationToken).ConfigureAwait(false);
+        var names = await TagNamesAsync(cancellationToken).ConfigureAwait(false);
         return (await items.ListAsync(cancellationToken).ConfigureAwait(false))
             .Where(i => string.Equals(i.GetValue("Author") as string, authorId, StringComparison.Ordinal))
-            .Select(i => Summarise(i))
+            .Select(i => Summarise(i, names))
             .OrderByDescending(s => s.DateCreated, StringComparer.Ordinal)
             .ToList();
     }
@@ -292,8 +339,9 @@ public sealed class CollaborationAuthoring(
     public async Task<IReadOnlyList<CollaborationSummary>> ListAllAsync(string authorUserName, CancellationToken cancellationToken = default)
     {
         var authorId = await AuthorIdAsync(authorUserName, cancellationToken).ConfigureAwait(false);
+        var names = await TagNamesAsync(cancellationToken).ConfigureAwait(false);
         return (await items.ListAsync(cancellationToken).ConfigureAwait(false))
-            .Select(i => Summarise(i, authorId))
+            .Select(i => Summarise(i, names, authorId))
             .OrderByDescending(s => s.DateCreated, StringComparer.Ordinal)
             .ToList();
     }
@@ -324,7 +372,7 @@ public sealed class CollaborationAuthoring(
         }
 
         var (content, sources, findings) = (Text("Content"), Text("Sources"), Text("Findings"));
-        return new CollaborationDetail(Summarise(item, authorId), content, sources, findings, truncated);
+        return new CollaborationDetail(Summarise(item, await TagNamesAsync(cancellationToken).ConfigureAwait(false), authorId), content, sources, findings, truncated);
     }
 
     public async Task<IReadOnlyList<ConversationEntry>> ListCommentsAsync(string authorUserName, string itemId, CancellationToken cancellationToken = default)
@@ -340,6 +388,56 @@ public sealed class CollaborationAuthoring(
             ?? throw new BusinessRuleException("The collaboration item does not exist.");
         return await conversation.AddAsync(itemId, authorUserName, CommentKinds.Comment, text, cancellationToken).ConfigureAwait(false);
     }
+
+    public async Task<ConversationEntry?> EditCommentAsync(string authorUserName, string itemId, string commentId, string text, CancellationToken cancellationToken = default)
+    {
+        _ = await items.GetAsync(itemId, cancellationToken).ConfigureAwait(false)
+            ?? throw new BusinessRuleException("The collaboration item does not exist.");
+        return await conversation.EditAsync(itemId, commentId, authorUserName, CommentKinds.Comment, text, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Puts the named tags on the item in place of the ones it has, creating a name that is new; null leaves the tags alone.</summary>
+    private async Task ApplyTagsAsync(CollaborationItem item, IReadOnlyList<string>? names, CancellationToken cancellationToken)
+    {
+        if (names is null)
+        {
+            return;
+        }
+
+        if (tags is null || tagSchema is null)
+        {
+            throw new BusinessRuleException("Tags are not set up in this application.");
+        }
+
+        var existing = (await tags.ListAsync(cancellationToken).ConfigureAwait(false)).ToList();
+        var ids = new List<string>();
+        foreach (var name in names.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var tag = existing.FirstOrDefault(t => string.Equals(t.GetValue("Name") as string, name, StringComparison.OrdinalIgnoreCase));
+            if (tag is null)
+            {
+                tag = new CollaborationTag(tagSchema.Schema);
+                tag.Set("Id", Guid.NewGuid().ToString(), Guid.NewGuid());
+                tag.Set("Name", Guid.NewGuid().ToString(), name);
+                tag = await tags.CreateAsync(tag, cancellationToken).ConfigureAwait(false);
+            }
+
+            ids.Add(tag.EntityId!.Value);
+        }
+
+        item.Clear("Tags");
+        foreach (var id in ids)
+        {
+            item.Add("Tags", Guid.NewGuid().ToString(), id);
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>> TagNamesAsync(CancellationToken cancellationToken) =>
+        tags is null
+            ? new Dictionary<string, string>()
+            : (await tags.ListAsync(cancellationToken).ConfigureAwait(false))
+                .Where(t => t.EntityId is not null)
+                .ToDictionary(t => t.EntityId!.Value, t => t.GetValue("Name") as string ?? string.Empty, StringComparer.Ordinal);
 
     private static void Apply(CollaborationItem item, CollaborationDraft draft)
     {
@@ -365,7 +463,7 @@ public sealed class CollaborationAuthoring(
         return form?.Entity.EntityId ?? throw new BusinessRuleException($"The author account '{authorUserName}' does not exist.");
     }
 
-    private static CollaborationSummary Summarise(CollaborationItem item, string? viewerId = null) => new(
+    private static CollaborationSummary Summarise(CollaborationItem item, IReadOnlyDictionary<string, string> tagNames, string? viewerId = null) => new(
         item.EntityId?.Value ?? string.Empty,
         item.GetValue("Title") as string ?? string.Empty,
         item.GetValue("Kind") as string ?? CollaborationKinds.Developer,
@@ -374,5 +472,6 @@ public sealed class CollaborationAuthoring(
         item.GetValue("Repos") as string,
         item.GetValue("DateCreated") is DateTimeOffset created ? created.ToString("O") : null,
         item.GetValue("Status") as string,
-        viewerId is null ? null : string.Equals(item.GetValue("Author") as string, viewerId, StringComparison.Ordinal));
+        viewerId is null ? null : string.Equals(item.GetValue("Author") as string, viewerId, StringComparison.Ordinal),
+        item.GetValues("Tags").Select(id => tagNames.GetValueOrDefault(id?.ToString() ?? string.Empty)).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList());
 }
