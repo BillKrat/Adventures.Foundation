@@ -29,7 +29,7 @@ public static class CommentKinds
 }
 
 /// <summary>One entry of a post's conversation, as the reader of it sees it.</summary>
-public sealed record ConversationEntry(string Id, string Author, string Kind, string Created, string Body, string? Edited = null);
+public sealed record ConversationEntry(string Id, string Author, string Kind, string Created, string Body, string? Edited = null, bool CanEdit = false);
 
 /// <summary>A decision with the post it was recorded under.</summary>
 public sealed record DecisionEntry(string Id, string PostId, string PostTitle, string PostSlug, string Author, string Created, string Body, string Source = "post");

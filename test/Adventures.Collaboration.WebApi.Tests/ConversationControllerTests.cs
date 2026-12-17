@@ -143,6 +143,18 @@ public sealed class ConversationControllerTests
         Assert.Null(conversation.Edited);
     }
 
+    [Theory]
+    [InlineData("claude", true)]
+    [InlineData("Admin", false)]
+    public async Task Reading_SaysWhichRepliesTheReaderMayEdit(string reader, bool mine)
+    {
+        var (controller, _) = Build(reader);
+
+        var thread = Assert.IsType<OkObjectResult>((await controller.List("p1", CancellationToken.None)).Result);
+
+        Assert.Equal(mine, Assert.Single((IReadOnlyList<ConversationEntry>)thread.Value!).CanEdit);
+    }
+
     [Fact]
     public async Task TheDecisionsPage_ListsDecisionsWithTheirPost_ForAdministratorsOnly()
     {

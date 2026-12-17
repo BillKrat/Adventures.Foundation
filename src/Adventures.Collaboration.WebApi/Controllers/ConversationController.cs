@@ -24,7 +24,10 @@ public sealed class ConversationController(IConversation conversation, IRightsAu
     [RequireRight(Rights.CollaborationRead)]
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ConversationEntry>>> List(string postId, CancellationToken cancellationToken) =>
-        Ok(await conversation.ListAsync(postId, cancellationToken));
+        Ok((IReadOnlyList<ConversationEntry>)(await conversation.ListAsync(postId, cancellationToken)).Select(ForReader).ToList());
+
+    private ConversationEntry ForReader(ConversationEntry entry) =>
+        entry with { CanEdit = string.Equals(entry.Author, User.Identity?.Name, StringComparison.OrdinalIgnoreCase) };
 
     [RequireRight(Rights.CollaborationWrite)]
     [HttpPost]
@@ -39,7 +42,7 @@ public sealed class ConversationController(IConversation conversation, IRightsAu
 
         return await GuardedAsync(async () => (IActionResult)StatusCode(
             StatusCodes.Status201Created,
-            await conversation.AddAsync(postId, User.Identity?.Name ?? "unknown", kind, entry.Text ?? string.Empty, cancellationToken)));
+            ForReader(await conversation.AddAsync(postId, User.Identity?.Name ?? "unknown", kind, entry.Text ?? string.Empty, cancellationToken))));
     }
 
     /// <summary>Corrects a reply. Only its author can (the conversation enforces it), and editing never runs a review action.</summary>
@@ -54,7 +57,7 @@ public sealed class ConversationController(IConversation conversation, IRightsAu
         }
 
         return await GuardedAsync(async () => await conversation.EditAsync(postId, entryId, User.Identity?.Name ?? "unknown", kind, entry.Text ?? string.Empty, cancellationToken) is { } edited
-            ? (IActionResult)Ok(edited)
+            ? (IActionResult)Ok(ForReader(edited))
             : NotFound());
     }
 
