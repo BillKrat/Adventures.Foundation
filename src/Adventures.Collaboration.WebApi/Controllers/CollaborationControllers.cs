@@ -43,6 +43,7 @@ public sealed class CollaborationController(IEntityPresenter<CollaborationItem> 
     private static EntityFormModel Shape(EntityFormModel form) =>
         form with
         {
+            Lookups = new Dictionary<string, string>(form.Lookups ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase) { ["Tags"] = CollaborationTagsController.OptionsPath },
             Schema = form.Schema with
             {
                 Fields = form.Schema.Fields
@@ -188,7 +189,15 @@ public sealed class CollaborationController(IEntityPresenter<CollaborationItem> 
 [Route("api/collaboration-tags")]
 [AdminRights(Read = Rights.CollaborationRead, Create = Rights.CollaborationWrite, Update = Rights.CollaborationWrite, Delete = Rights.CollaborationWrite)]
 [RequiresPlugin(CollaborationPlugins.DeveloperCollaboration, CollaborationPlugins.ResearchCollaboration)]
-public sealed class CollaborationTagsController(IEntityPresenter<CollaborationTag> presenter) : AdminEntityControllerBase<CollaborationTag>(presenter);
+public sealed class CollaborationTagsController(IEntityPresenter<CollaborationTag> presenter, IEntityRelationProvider relations) : AdminEntityControllerBase<CollaborationTag>(presenter)
+{
+    public const string OptionsPath = "/api/collaboration-tags/options";
+
+    /// <summary>The choices for an item's Tags field. Its own route, because the general lookups need blog or user rights and someone who only collaborates holds neither.</summary>
+    [HttpGet("options")]
+    public async Task<ActionResult<IReadOnlyList<RelationOption>>> Options(CancellationToken cancellationToken) =>
+        Ok(await relations.GetOptionsAsync(CollaborationConstants.TagSchemaIri, null, cancellationToken));
+}
 
 /// <summary>The collaboration authoring surface for Claude (scope <c>content.draft</c>), next to the posts one: create items, list them all, read and revise any item and use any conversation (the human's items too: human decision 2026-11-24). It cannot approve or decide, and changing someone else's item leaves a note in its conversation.</summary>
 [ApiController]
