@@ -1,6 +1,7 @@
 using Adventures.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -123,5 +124,50 @@ public sealed class StartupReaderTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             ReadAsync(s => s.AddStartupSection("/api/public/menu", (_, ct) => Task.FromCanceled<object?>(ct)), left.Token));
+    }
+
+    private sealed class ListLogger : ILogger<StartupReader>
+    {
+        public List<(LogLevel Level, string Message)> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Add((logLevel, formatter(state, exception)));
+    }
+
+    [Fact]
+    public async Task ARead_LogsHowLongEachPartTook_SoASlowFirstScreenCanBeTakenApart()
+    {
+        var logger = new ListLogger();
+        var sections = new[]
+        {
+            new StartupSection("/api/public/one", (_, _) => Task.FromResult<object?>("first")),
+            new StartupSection("/api/public/two", (_, _) => throw new InvalidOperationException("store down")),
+        };
+        var context = new DefaultHttpContext();
+
+        await new StartupReader(sections, logger).ReadAsync(context, CancellationToken.None);
+
+        var line = Assert.Single(logger.Lines, l => l.Message.StartsWith("Start-up read:", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, line.Level);
+        Assert.Contains("/api/public/one", line.Message);
+        Assert.Contains("/api/public/two (failed)", line.Message);
+        Assert.Contains("database commands", line.Message);
+    }
+
+    [Fact]
+    public async Task TheLogLine_CountsTheDatabaseCommandsOfTheRequestBeingMeasured()
+    {
+        var logger = new ListLogger();
+        DatabaseTrace.Begin();
+        var sections = new[] { new StartupSection("/api/public/one", (_, _) => Task.FromResult<object?>("first")) };
+
+        await new StartupReader(sections, logger).ReadAsync(new DefaultHttpContext(), CancellationToken.None);
+
+        // No Npgsql activity ran, so a measured request shows zero commands; an unmeasured one says so rather than claiming zero.
+        Assert.Contains("0 database commands", logger.Lines.Single(l => l.Message.StartsWith("Start-up read:", StringComparison.Ordinal)).Message);
     }
 }

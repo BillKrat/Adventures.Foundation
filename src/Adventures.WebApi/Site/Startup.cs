@@ -59,8 +59,24 @@ public sealed partial class StartupReader(IEnumerable<StartupSection> sections, 
             }
         }
 
+        LogRead(logger, Describe(timings, DatabaseTrace.Active?.Commands));
         return new StartupAnswers(answers) { Complete = complete, Timings = timings };
     }
+
+    // One line per read (a remembered answer is not read again, so this is at most one per visitor kind every few minutes): where the time went, part by
+    // part, and how much of it was the database. A gap between the parts and the request's own time is what a new connection or a cold process costs.
+    private static string Describe(IReadOnlyList<StartupSectionTiming> timings, IReadOnlyList<DatabaseCommandTiming>? commands)
+    {
+        var parts = string.Join(", ", timings.Select(t => $"{t.Path}{(t.Succeeded ? "" : " (failed)")} {t.Duration.TotalMilliseconds:0} ms"));
+        var total = timings.Sum(t => t.Duration.TotalMilliseconds);
+        var database = commands is null
+            ? "database commands not measured"
+            : $"{commands.Count} database commands, {commands.Sum(c => c.Duration.TotalMilliseconds):0} ms in them";
+        return $"{total:0} ms in all; {database}; parts: {parts}";
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Start-up read: {Summary}")]
+    private static partial void LogRead(ILogger logger, string summary);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Start-up: the answer for {Path} could not be read and was left out; the page asks the route itself.")]
     private static partial void LogLeftOut(ILogger logger, Exception exception, string path);

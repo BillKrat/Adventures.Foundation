@@ -29,6 +29,9 @@ public sealed class DatabaseTrace
     /// <summary>Starts hearing the commands of this call chain; they stop being collected when the caller's context ends.</summary>
     public static DatabaseTrace Begin() => Current.Value = new DatabaseTrace();
 
+    /// <summary>The trace of the request being measured, or null outside one (the commands of an unmeasured call are not counted).</summary>
+    internal static DatabaseTrace? Active => Current.Value;
+
     public IReadOnlyList<DatabaseCommandTiming> Commands
     {
         get
