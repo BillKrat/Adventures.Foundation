@@ -212,6 +212,99 @@ public sealed class NpgsqlDictionaryNQuadStoreTests : IAsyncLifetime
         Assert.Throws<ArgumentOutOfRangeException>(() => new TermCache(0));
     }
 
+    // ---- a term nobody wrote: asked about once, not on every read (a list of a type with no rows used to cost a round trip each time) ----
+
+    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    /// <summary>The commands that touch this test's dictionary table while <paramref name="work"/> runs (heard from Npgsql's activities; other tests' tables never match).</summary>
+    private async Task<int> DictionaryLookupsDuringAsync(Func<Task> work)
+    {
+        var seen = 0;
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Npgsql",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                var statement = (activity.GetTagItem("db.statement") ?? activity.GetTagItem("db.query.text")) as string;
+                if (statement is not null && statement.Contains($"{_prefix}_terms", StringComparison.Ordinal) && statement.StartsWith("SELECT", StringComparison.Ordinal))
+                {
+                    Interlocked.Increment(ref seen);
+                }
+            },
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        await work();
+        return seen;
+    }
+
+    [Fact]
+    public async Task A_term_nobody_wrote_is_looked_up_once_and_then_remembered_as_absent()
+    {
+        if (_store is null) return;
+        await _store.InsertAsync(Q("https://example.org/id/post/1", "https://example.org/ont#Title", "A"));
+        const string type = "https://example.org/ont#NeverWritten";
+
+        var lookups = await DictionaryLookupsDuringAsync(async () =>
+        {
+            for (var i = 0; i < 5; i++)
+            {
+                Assert.Empty(await _store.QueryAsync(predicate: "https://example.org/ont#Title", @object: type));
+            }
+        });
+
+        Assert.Equal(1, lookups);
+    }
+
+    [Fact]
+    public async Task A_term_remembered_as_absent_is_found_at_once_when_this_store_writes_it()
+    {
+        if (_store is null) return;
+        const string type = "https://example.org/ont#LaterWritten";
+        Assert.Empty(await _store.QueryAsync(@object: type));
+        var written = Q("https://example.org/id/thing/1", "https://example.org/ont#type", type);
+
+        await _store.InsertAsync(written);
+
+        Assert.Equal(written, Assert.Single(await _store.QueryAsync(@object: type)));
+    }
+
+    [Fact]
+    public async Task A_term_another_program_wrote_is_found_once_the_absent_answer_has_aged()
+    {
+        if (_store is null) return;
+        var clock = new ManualClock(DateTimeOffset.Parse("2026-12-18T00:00:00Z"));
+        var reader = new NpgsqlDictionaryNQuadStore(Connection.ConnectionString!, _prefix, clock: clock, absentFor: TimeSpan.FromSeconds(30));
+        const string type = "https://example.org/ont#WrittenElsewhere";
+        Assert.Empty(await reader.QueryAsync(@object: type));
+
+        var written = Q("https://example.org/id/thing/2", "https://example.org/ont#type", type);
+        await _store.InsertAsync(written); // a different instance: the reader cannot know
+
+        Assert.Empty(await reader.QueryAsync(@object: type)); // inside the window: the earlier answer stands (the price of not asking)
+        clock.Advance(TimeSpan.FromSeconds(31));
+        Assert.Equal(written, Assert.Single(await reader.QueryAsync(@object: type)));
+    }
+
+    [Fact]
+    public async Task The_list_of_absent_terms_is_bounded_so_made_up_addresses_cannot_grow_it()
+    {
+        if (_store is null) return;
+        var small = new NpgsqlDictionaryNQuadStore(Connection.ConnectionString!, _prefix, maxAbsentTerms: 5);
+
+        for (var i = 0; i < 40; i++)
+        {
+            Assert.Empty(await small.QueryAsync(subject: $"https://example.org/id/made-up/{i}"));
+        }
+
+        Assert.True(small.AbsentTermCount <= 5);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("Upper")]

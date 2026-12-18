@@ -31,9 +31,18 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
     private readonly string _terms;
     private readonly string _quads;
     private readonly TermCache _cache;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _absent = new(StringComparer.Ordinal);
+    private readonly TimeProvider _clock;
+    private readonly TimeSpan _absentFor;
+    private readonly int _maxAbsent;
 
-    public NpgsqlDictionaryNQuadStore(string connectionString, string prefix = DefaultPrefix, int maxCachedTerms = 50_000)
+    /// <param name="absentFor">How long a term the dictionary lacked is taken as still lacking (default 30 s). Only another program's write is delayed by it.</param>
+    /// <param name="maxAbsentTerms">The most terms remembered as absent (default 5,000).</param>
+    public NpgsqlDictionaryNQuadStore(string connectionString, string prefix = DefaultPrefix, int maxCachedTerms = 50_000, TimeProvider? clock = null, TimeSpan? absentFor = null, int maxAbsentTerms = 5_000)
     {
+        _clock = clock ?? TimeProvider.System;
+        _absentFor = absentFor ?? TimeSpan.FromSeconds(30);
+        _maxAbsent = maxAbsentTerms > 0 ? maxAbsentTerms : throw new ArgumentOutOfRangeException(nameof(maxAbsentTerms));
         _connectionString = connectionString ?? throw new ArgumentNullException(nameof(connectionString));
         ArgumentNullException.ThrowIfNull(prefix);
         if (!PrefixRegex().IsMatch(prefix))
@@ -285,6 +294,13 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
             }
         }
 
+        if (!create && missing.Count > 0)
+        {
+            // a term already found absent a moment ago is not asked about again: nothing can match it (the caller answers "nothing" for a term the dictionary lacks)
+            var now = _clock.GetUtcNow();
+            missing.RemoveAll(term => _absent.TryGetValue(term, out var until) && until > now);
+        }
+
         if (missing.Count == 0)
         {
             return result;
@@ -292,6 +308,12 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
 
         if (create)
         {
+            // about to exist: whatever was remembered as absent is no longer true
+            foreach (var term in missing)
+            {
+                _absent.TryRemove(term, out _);
+            }
+
             await using var insert = new NpgsqlCommand($"INSERT INTO {_terms} (value) SELECT unnest(@v) ON CONFLICT (value) DO NOTHING", connection, transaction);
             insert.Parameters.AddWithValue("v", missing.ToArray());
             await insert.ExecuteNonQueryAsync(cancellationToken);
@@ -315,8 +337,35 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
             }
         }
 
+        if (!create)
+        {
+            RememberAbsent(missing.Where(term => !result.ContainsKey(term)));
+        }
+
         return result;
     }
+
+    /// <summary>
+    /// Remembers terms the dictionary did not hold, for <see cref="_absentFor"/>: a list of an entity type nobody has written yet, or a lookup of an address nobody has used, asks the database once, not on every
+    /// read. This store's own writes forget the term at once (see <see cref="ResolveAsync"/>); another program's write shows after the wait. Bounded: past <c>maxAbsentTerms</c> the list starts over, so made-up
+    /// addresses cannot grow it.
+    /// </summary>
+    private void RememberAbsent(IEnumerable<string> terms)
+    {
+        var until = _clock.GetUtcNow() + _absentFor;
+        foreach (var term in terms)
+        {
+            if (_absent.Count >= _maxAbsent)
+            {
+                _absent.Clear();
+            }
+
+            _absent[term] = until;
+        }
+    }
+
+    /// <summary>How many terms are remembered as absent right now (for tests and diagnostics).</summary>
+    public int AbsentTermCount => _absent.Count;
 
     private async Task<IReadOnlyList<NQuad>> ReadAsync(NpgsqlCommand command, NpgsqlConnection connection, CancellationToken cancellationToken)
     {
