@@ -305,6 +305,20 @@ public sealed class NpgsqlDictionaryNQuadStoreTests : IAsyncLifetime
         Assert.True(small.AbsentTermCount <= 5);
     }
 
+    [Fact]
+    public async Task A_bulk_read_by_subject_does_not_fill_the_list_of_absent_terms()
+    {
+        if (_store is null) return;
+        // the entity layer asks for the superseded markers of every quad id of a list: thousands of GUIDs that were never a subject. They must not push the useful absent terms (a type nobody wrote) out.
+        await _store.InsertAsync(Q("https://example.org/id/post/1", "https://example.org/ont#Title", "A"));
+        Assert.Empty(await _store.QueryAsync(@object: "https://example.org/ont#NeverWritten"));
+        var before = _store.AbsentTermCount;
+
+        Assert.Empty(await _store.QueryBySubjectsAsync(Enumerable.Range(0, 200).Select(_ => Guid.NewGuid().ToString()).ToArray()));
+
+        Assert.Equal(before, _store.AbsentTermCount);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("Upper")]

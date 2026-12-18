@@ -238,7 +238,8 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
         }
 
         await using var connection = await OpenAsync(cancellationToken);
-        var ids = await ResolveAsync(connection, null, subjects.ToHashSet(StringComparer.Ordinal), create: false, null, cancellationToken);
+        // a bulk read (the entity layer asks for the markers of every quad id of a list): thousands of ids that were never a subject, so none is remembered as absent
+        var ids = await ResolveAsync(connection, null, subjects.ToHashSet(StringComparer.Ordinal), create: false, null, cancellationToken, rememberAbsent: false);
         if (ids.Count == 0)
         {
             return [];
@@ -278,7 +279,7 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
     /// Text to id for every wanted term: from the cache, then one round trip for the rest. With <paramref name="create"/> the missing ones are inserted first (inside the caller's transaction); the ids
     /// found or made in the database are listed in <paramref name="fresh"/> for the caller to cache once its transaction has committed (a read, with no transaction, caches them at once).
     /// </summary>
-    private async Task<Dictionary<string, long>> ResolveAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, IReadOnlyCollection<string> wanted, bool create, List<(string Value, long Id)>? fresh, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, long>> ResolveAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, IReadOnlyCollection<string> wanted, bool create, List<(string Value, long Id)>? fresh, CancellationToken cancellationToken, bool rememberAbsent = true)
     {
         var result = new Dictionary<string, long>(StringComparer.Ordinal);
         var missing = new List<string>();
@@ -337,7 +338,7 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
             }
         }
 
-        if (!create)
+        if (!create && rememberAbsent)
         {
             RememberAbsent(missing.Where(term => !result.ContainsKey(term)));
         }
