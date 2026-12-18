@@ -172,7 +172,8 @@ public static class ApiHost
             return null;
         }
 
-        builder.Services.AddSingleton<INQuadStore>(nquadStore);
+        // Everything after start-up reads through the per-request memo (a read repeated inside one request goes to the database once; a write forgets it); seeding above used the store itself.
+        builder.Services.AddSingleton<INQuadStore>(new MemoizingNQuadStore(nquadStore));
         if (legacy)
         {
             // The whole Legacy switch: the SQL Dals are registered first, so the repository registrations below add no Dal for these types.

@@ -35,6 +35,13 @@ internal static class AppPipeline
         var client = ClientSite.TryLoad(app.Environment.WebRootPath, app.Configuration);
         client?.Use(app);
 
+        // From here to the end of the request an identical store read is asked of the database once (see MemoizingNQuadStore); first, so the tenant lookup is covered too.
+        app.Use(async (context, next) =>
+        {
+            using var reads = RequestReadMemo.Begin();
+            await next(context).ConfigureAwait(false);
+        });
+
         // After the exception handler and the rate limiter, before authentication: a host that matches no tenant never reaches the controllers when enforcement is on.
         app.UseTenancy();
         // A write through any route makes the server forget the public content it remembered.
