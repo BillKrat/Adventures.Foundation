@@ -148,6 +148,17 @@ public sealed class MemoizingNQuadStore(INQuadStore inner) : INQuadStore
         return memo.GetOrReadAsync(key, () => Inner.QueryAsync(subject, predicate, @object, graph, cancellationToken), cancellationToken);
     }
 
+    public Task<IReadOnlyList<NQuad>> QueryByTypeAsync(string typePredicate, string typeObject, string? graph = null, CancellationToken cancellationToken = default)
+    {
+        if (RequestReadMemo.Current is not { } memo)
+        {
+            return Inner.QueryByTypeAsync(typePredicate, typeObject, graph, cancellationToken);
+        }
+
+        var key = string.Join('\u001f', "t", Part(typePredicate), Part(typeObject), Part(graph));
+        return memo.GetOrReadAsync(key, () => Inner.QueryByTypeAsync(typePredicate, typeObject, graph, cancellationToken), cancellationToken);
+    }
+
     public Task<IReadOnlyList<NQuad>> QueryBySubjectsAsync(IReadOnlyCollection<string> subjects, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(subjects);

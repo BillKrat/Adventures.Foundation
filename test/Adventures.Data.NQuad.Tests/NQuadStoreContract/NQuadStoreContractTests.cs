@@ -58,6 +58,53 @@ public abstract class NQuadStoreContractTests : IAsyncLifetime
         Assert.Equal(new[] { a.Id, a2.Id, c.Id }.Order(), found.Select(q => q.Id).Order());
     }
 
+    private const string RdfType = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    private const string Widget = "https://acme.example/ontology#Widget";
+    private const string SupersededAt = "https://acme.example/ontology#supersededAt";
+
+    [Fact]
+    public async Task QueryByType_returns_every_quad_of_the_typed_subjects_and_the_markers_of_those_quads_in_one_read()
+    {
+        if (Store is null) return;
+        var w1Type = Quad("https://acme.example/widget/1", RdfType, Widget);
+        var w1Title = Quad(w1Type.Subject, DcTitle, "One");
+        var w1Old = Quad(w1Type.Subject, DcCreator, "Old author");
+        var w1Marker = Quad(w1Old.Id.ToString(), SupersededAt, "2026-12-18T00:00:00Z"); // w1Old was replaced
+        var w2Type = Quad("https://acme.example/widget/2", RdfType, Widget);
+        var w2Title = Quad(w2Type.Subject, DcTitle, "Two");
+        var otherType = Quad("https://acme.example/gadget/1", RdfType, "https://acme.example/ontology#Gadget");
+        var otherTitle = Quad(otherType.Subject, DcTitle, "A gadget");
+        var otherMarker = Quad(otherTitle.Id.ToString(), SupersededAt, "2026-12-18T00:00:00Z"); // belongs to a subject of another type
+        await Store.InsertManyAsync([w1Type, w1Title, w1Old, w1Marker, w2Type, w2Title, otherType, otherTitle, otherMarker]);
+
+        var found = await Store.QueryByTypeAsync(RdfType, Widget);
+
+        Assert.Equal(new[] { w1Type.Id, w1Title.Id, w1Old.Id, w1Marker.Id, w2Type.Id, w2Title.Id }.Order(), found.Select(q => q.Id).Order());
+    }
+
+    [Fact]
+    public async Task QueryByType_can_be_limited_to_the_graph_the_type_is_stated_in()
+    {
+        if (Store is null) return;
+        var mine = Quad("https://acme.example/widget/1", RdfType, Widget, "https://acme.example/graph/mine");
+        var mineTitle = Quad(mine.Subject, DcTitle, "Mine", "https://acme.example/graph/mine");
+        var theirs = Quad("https://acme.example/widget/2", RdfType, Widget, "https://acme.example/graph/theirs");
+        await Store.InsertManyAsync([mine, mineTitle, theirs]);
+
+        var found = await Store.QueryByTypeAsync(RdfType, Widget, "https://acme.example/graph/mine");
+
+        Assert.Equal(new[] { mine.Id, mineTitle.Id }.Order(), found.Select(q => q.Id).Order());
+    }
+
+    [Fact]
+    public async Task QueryByType_of_a_type_nobody_wrote_returns_nothing()
+    {
+        if (Store is null) return;
+        await Store.InsertAsync(Quad("https://acme.example/widget/1", RdfType, Widget));
+
+        Assert.Empty(await Store.QueryByTypeAsync(RdfType, "https://acme.example/ontology#Nothing"));
+    }
+
     [Fact]
     public async Task QueryBySubjects_with_no_subjects_returns_nothing()
     {

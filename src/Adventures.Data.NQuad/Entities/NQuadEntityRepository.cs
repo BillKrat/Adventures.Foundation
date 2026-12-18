@@ -163,14 +163,21 @@ public sealed class NQuadEntityRepository<TEntity> : IEntityRepository<TEntity>
 
     public async Task<IReadOnlyList<TEntity>> ListAsync(bool includeDeleted = false, CancellationToken cancellationToken = default)
     {
-        var typeQuads = Visible(await _store.QueryAsync(predicate: RdfTypePredicate, @object: _typeIri, cancellationToken: cancellationToken).ConfigureAwait(false));
-        var entityIds = typeQuads
-            .Where(q => q.Subject.StartsWith(_baseIri, StringComparison.Ordinal))
+        // One store read for the whole list: the typed subjects, every quad of theirs and the superseded markers on those quads (a store that can answer it in one statement does).
+        // The graph is worked out first so a missing tenant fails even when the type has no rows, as Visible does.
+        var typeGraph = _scope is null ? null : GraphScopes.GraphFor(_graph, _scope.TenantKey);
+        var all = Visible(await _store.QueryByTypeAsync(RdfTypePredicate, _typeIri, typeGraph, cancellationToken).ConfigureAwait(false));
+        var entityIds = all
+            .Where(q => q.Predicate == RdfTypePredicate && q.Object == _typeIri && q.Subject.StartsWith(_baseIri, StringComparison.Ordinal))
             .Select(q => q.Subject[_baseIri.Length..])
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+        var supersededIds = all
+            .Where(m => m.Predicate == EntityConstants.Lifecycle.SupersededAtPredicate)
+            .Select(m => m.Subject)
+            .ToHashSet(StringComparer.Ordinal);
 
-        return await LoadAsync(entityIds, includeDeleted, cancellationToken).ConfigureAwait(false);
+        return Assemble(entityIds, all, supersededIds, includeDeleted);
     }
 
     public async Task<int> CountAsync(bool includeDeleted = false, CancellationToken cancellationToken = default)
@@ -199,6 +206,12 @@ public sealed class NQuadEntityRepository<TEntity> : IEntityRepository<TEntity>
         var subjects = entityIds.Select(ToSubject).ToArray();
         var allQuads = Visible(await _store.QueryBySubjectsAsync(subjects, cancellationToken).ConfigureAwait(false));
         var supersededIds = await LoadSupersededIdsAsync(allQuads, cancellationToken).ConfigureAwait(false);
+        return Assemble(entityIds, allQuads, supersededIds, includeDeleted);
+    }
+
+    /// <summary>The entities for these ids from quads already read: each subject's quads, minus the superseded values; a deleted one only when asked for.</summary>
+    private List<TEntity> Assemble(IReadOnlyCollection<string> entityIds, IReadOnlyList<NQuad> allQuads, HashSet<string> supersededIds, bool includeDeleted)
+    {
         var bySubject = allQuads.GroupBy(q => q.Subject, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (IReadOnlyList<NQuad>)g.ToList(), StringComparer.Ordinal);
 
         var results = new List<TEntity>();

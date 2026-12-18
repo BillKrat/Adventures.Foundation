@@ -68,6 +68,21 @@ public sealed class MemoizingNQuadStoreTests
     }
 
     [Fact]
+    public async Task ReadsOfATypeAreRememberedAndAWriteForgetsThem()
+    {
+        var (counting, memo) = Make();
+        const string rdfType = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        using var request = RequestReadMemo.Begin();
+
+        Assert.Empty(await memo.QueryByTypeAsync(rdfType, "https://e/Thing"));
+        Assert.Empty(await memo.QueryByTypeAsync(rdfType, "https://e/Thing"));
+        Assert.Equal(1, counting.Queries);
+
+        await memo.InsertAsync(Q("https://e/thing/1", rdfType, "https://e/Thing"));
+        Assert.Single(await memo.QueryByTypeAsync(rdfType, "https://e/Thing"));
+    }
+
+    [Fact]
     public async Task ReadsThatDifferInAnyTermAreSeparateReads()
     {
         var (counting, memo) = Make();

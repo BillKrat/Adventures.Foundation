@@ -250,6 +250,46 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
         return await ReadAsync(command, connection, cancellationToken);
     }
 
+    /// <summary>
+    /// The typed subjects, all their quads and the markers on those quads' ids in ONE statement (the default asks three times in a row, and over a network each ask is a round trip).
+    /// A marker's subject is the id of a quad written as text, which the dictionary holds as a term only when something superseded it, so the markers are found by joining the quad ids
+    /// to the dictionary by value.
+    /// </summary>
+    public async Task<IReadOnlyList<NQuad>> QueryByTypeAsync(string typePredicate, string typeObject, string? graph = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(typePredicate);
+        ArgumentNullException.ThrowIfNull(typeObject);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsIri(typeObject))
+        {
+            // a type that is not an address is a literal in the quad row, which the statement below does not look for: ask the long way
+            return await NQuadStoreExtensions.QueryByTypeInStepsAsync(this, typePredicate, typeObject, graph, cancellationToken);
+        }
+
+        var wanted = new HashSet<string>(StringComparer.Ordinal) { typePredicate, typeObject };
+        if (graph is not null) wanted.Add(graph);
+
+        await using var connection = await OpenAsync(cancellationToken);
+        var ids = await ResolveAsync(connection, null, wanted, create: false, null, cancellationToken);
+        if (wanted.Any(term => !ids.ContainsKey(term)))
+        {
+            return []; // a term nobody wrote cannot match any quad
+        }
+
+        await using var command = new NpgsqlCommand(connection: connection, cmdText: $"""
+            WITH typed AS (SELECT DISTINCT s FROM {_quads} WHERE p = @p AND o = @o{(graph is null ? string.Empty : " AND g = @g")}),
+                 own AS (SELECT q.id, q.g, q.s, q.p, q.o, q.lit FROM {_quads} q WHERE q.s IN (SELECT s FROM typed))
+            SELECT id, g, s, p, o, lit FROM own
+            UNION ALL
+            SELECT m.id, m.g, m.s, m.p, m.o, m.lit FROM {_quads} m
+            WHERE m.s IN (SELECT t.id FROM {_terms} t WHERE t.value IN (SELECT id::text FROM own))
+            """);
+        command.Parameters.AddWithValue("p", ids[typePredicate]);
+        command.Parameters.AddWithValue("o", ids[typeObject]);
+        if (graph is not null) command.Parameters.AddWithValue("g", ids[graph]);
+        return await ReadAsync(command, connection, cancellationToken);
+    }
+
     public async Task<long> CountAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);

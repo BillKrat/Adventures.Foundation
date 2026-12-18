@@ -3,6 +3,22 @@ namespace Adventures.Data.NQuad;
 
 public static class NQuadStoreExtensions
 {
+    /// <summary>The reads <see cref="INQuadStore.QueryByTypeAsync"/> stands for, one after another: the typed subjects, all their quads, then the markers on those quads' ids.</summary>
+    public static async Task<IReadOnlyList<NQuad>> QueryByTypeInStepsAsync(INQuadStore store, string typePredicate, string typeObject, string? graph, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        var typed = await store.QueryAsync(predicate: typePredicate, @object: typeObject, graph: graph, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var subjects = typed.Select(q => q.Subject).Distinct(StringComparer.Ordinal).ToArray();
+        if (subjects.Length == 0)
+        {
+            return [];
+        }
+
+        var rows = await store.QueryBySubjectsAsync(subjects, cancellationToken).ConfigureAwait(false);
+        var markers = await store.QueryBySubjectsAsync(rows.Select(q => q.Id.ToString()).ToArray(), cancellationToken).ConfigureAwait(false);
+        return [.. rows, .. markers];
+    }
+
     /// <summary>Subject of the quad that records a named seed as applied.</summary>
     private const string SeedMarkerSubjectPrefix = "urn:adventures:seed:";
 

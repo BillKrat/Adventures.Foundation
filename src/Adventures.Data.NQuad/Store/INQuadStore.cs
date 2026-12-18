@@ -32,6 +32,14 @@ public interface INQuadStore
     /// </summary>
     Task<IReadOnlyList<NQuad>> QueryBySubjectsAsync(IReadOnlyCollection<string> subjects, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Every quad of every subject stated to be of a type (<paramref name="typePredicate"/> with <paramref name="typeObject"/>, optionally only where that statement is in
+    /// <paramref name="graph"/>), plus every quad whose subject is the id of one of those quads (the markers that supersede a value). That is what listing the entities of a type
+    /// needs; asked as three reads in turn it costs three round trips, and a store that can answer it in one overrides this. The default composes the reads above.
+    /// </summary>
+    Task<IReadOnlyList<NQuad>> QueryByTypeAsync(string typePredicate, string typeObject, string? graph = null, CancellationToken cancellationToken = default) =>
+        NQuadStoreExtensions.QueryByTypeInStepsAsync(this, typePredicate, typeObject, graph, cancellationToken);
+
     /// <summary>Returns the total number of quads.</summary>
     Task<long> CountAsync(CancellationToken cancellationToken = default);
 
