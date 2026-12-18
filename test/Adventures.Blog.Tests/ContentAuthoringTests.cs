@@ -290,9 +290,8 @@ public sealed class ContentAuthoringTests : IAsyncLifetime
 
         var draft = await _authoring.CreateDraftAsync("Claude", new DraftPost("Still a draft"));
         await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.ProposeRevisionAsync("Claude", draft.Id, new DraftPost(string.Empty, Content: "x")));
-        var foreign = await _authoring.CreateDraftAsync("Admin", new DraftPost("Admins post"));
-        await _services.GetRequiredService<IPostBll>().PublishAsync(foreign.Id);
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.ProposeRevisionAsync("Claude", foreign.Id, new DraftPost(string.Empty, Content: "x")));
+        var foreignDraft = await _authoring.CreateDraftAsync("Admin", new DraftPost("Admins draft"));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.ProposeRevisionAsync("Claude", foreignDraft.Id, new DraftPost(string.Empty, Content: "x"))); // someone else's DRAFT stays untouchable
         Assert.Null(await _authoring.ProposeRevisionAsync("Claude", "no-such-post", new DraftPost(string.Empty)));
         await Assert.ThrowsAsync<BusinessRuleException>(() => bll.DiscardRevisionAsync(id)); // a normal post is not a revision
     }
@@ -356,5 +355,56 @@ public sealed class ContentAuthoringTests : IAsyncLifetime
     public async Task FindBySlug_AnOverlongAddress_IsRefused()
     {
         await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.FindBySlugAsync("Claude", new string('a', 201)));
+    }
+
+    [Fact]
+    public async Task ARevisionCanBeProposedToSomeoneElsesPublishedPost_AndNothingChangesUntilAnAdminAppliesIt()
+    {
+        var foreign = await _authoring.CreateDraftAsync("Admin", new DraftPost("Admins live post", Content: "v1", Description: "kept", Categories: ["Help"]));
+        var bll = _services.GetRequiredService<IPostBll>();
+        await bll.PublishAsync(foreign.Id);
+
+        var revision = await _authoring.ProposeRevisionAsync("Claude", foreign.Id, new DraftPost(string.Empty, Content: "v2 corrected"));
+
+        Assert.NotNull(revision);
+        Assert.Equal(foreign.Id, revision!.RevisionOf);
+        Assert.False(revision.IsPublished);
+        Assert.Equal("Admins live post", revision.Title);                      // untouched fields carry over from the published post
+        var presenter = _services.GetRequiredService<IEntityPresenter<Post>>();
+        Assert.Equal("v1", (await presenter.GetFormAsync(foreign.Id))!.Entity.Values["Content"]);   // readers still see the original
+        Assert.Equal("Admin", Assert.Single(await _authoring.FindBySlugAsync("Claude", foreign.Slug), h => h.RevisionOf is null).Author);
+
+        Assert.True(await bll.ApplyRevisionAsync(revision.Id));                 // the admin's decision
+
+        var applied = (await presenter.GetFormAsync(foreign.Id))!.Entity.Values;
+        Assert.Equal("v2 corrected", applied["Content"]);
+        var holder = Assert.Single(await _authoring.FindBySlugAsync("Claude", foreign.Slug));
+        Assert.Equal("Admin", holder.Author);                                  // the original author is kept
+        Assert.False(holder.IsMine);
+    }
+
+    [Fact]
+    public async Task ARevisionToSomeoneElsesPost_IsRefusedWhileAnotherAuthorsRevisionIsOpen_AndRefreshedForTheSameAuthor()
+    {
+        var foreign = await _authoring.CreateDraftAsync("Admin", new DraftPost("Shared live post", Content: "v1"));
+        await _services.GetRequiredService<IPostBll>().PublishAsync(foreign.Id);
+        var first = await _authoring.ProposeRevisionAsync("Admin", foreign.Id, new DraftPost(string.Empty, Content: "admin edit"));
+
+        var blocked = await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.ProposeRevisionAsync("Claude", foreign.Id, new DraftPost(string.Empty, Content: "claude edit")));
+        Assert.Contains("open revision", blocked.Message);
+
+        var again = await _authoring.ProposeRevisionAsync("Admin", foreign.Id, new DraftPost(string.Empty, Content: "admin edit 2"));
+        Assert.Equal(first!.Id, again!.Id);                                    // same author, same post: the open revision is updated
+    }
+
+    [Fact]
+    public async Task ProposingToSomeoneElsesPost_DoesNotOpenUpUpdateOrComments()
+    {
+        var foreign = await _authoring.CreateDraftAsync("Admin", new DraftPost("Not editable by Claude", Content: "v1"));
+        await _services.GetRequiredService<IPostBll>().PublishAsync(foreign.Id);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.UpdateDraftAsync("Claude", foreign.Id, new DraftPost("Hijack")));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.ListCommentsAsync("Claude", foreign.Id));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.AddCommentAsync("Claude", foreign.Id, "hello"));
     }
 }

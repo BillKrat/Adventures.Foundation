@@ -43,9 +43,11 @@ public interface IContentAuthoring
     Task<DraftSummary?> UpdateDraftAsync(string authorUserName, string postId, DraftPost draft, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Proposes changes to one of the author own PUBLISHED posts without touching what readers see: a draft copy carrying the changes,
+    /// Proposes changes to a PUBLISHED post (any author's) without touching what readers see: a draft copy carrying the changes,
     /// marked as a revision of the post. One open revision per post (asking again updates it). An administrator applies or discards it in
-    /// the admin. Null when no such post; refused for a draft (edit it directly), someone else post.
+    /// the admin. It may be a post by ANY author, because an administrator still decides; the revision carries the caller as its author and the
+    /// original keeps its own. Null when no such post; refused for a draft (the author edits it directly, someone else's stays untouchable), a post
+    /// written in the visual editor, or one that already has another author's open revision.
     /// </summary>
     Task<DraftSummary?> ProposeRevisionAsync(string authorUserName, string publishedPostId, DraftPost changes, CancellationToken cancellationToken = default);
 
@@ -167,14 +169,13 @@ public sealed class ContentAuthoring(
             return null;
         }
 
-        if (!string.Equals(original.Entity.Values.GetValueOrDefault("Author"), authorId, StringComparison.Ordinal))
-        {
-            throw new BusinessRuleException("This post was written by someone else; a revision cannot be proposed here.");
-        }
-
+        var isMine = string.Equals(original.Entity.Values.GetValueOrDefault("Author"), authorId, StringComparison.Ordinal);
         if (!string.Equals(original.Entity.Values.GetValueOrDefault("IsPublished"), "true", StringComparison.OrdinalIgnoreCase))
         {
-            throw new BusinessRuleException("This post is still a draft: change it directly instead of proposing a revision.");
+            // only a PUBLISHED post of someone else can be revised (an administrator still applies it); their drafts stay untouchable
+            throw new BusinessRuleException(isMine
+                ? "This post is still a draft: change it directly instead of proposing a revision."
+                : "This post is someone else's draft; it cannot be changed here.");
         }
 
         if (string.Equals(original.Entity.Values.GetValueOrDefault(ContentFormats.FieldName), ContentFormats.Html, StringComparison.Ordinal))
@@ -202,6 +203,11 @@ public sealed class ContentAuthoring(
 
         var grid = await posts.GetGridAsync(new EntityGridQuery(PageSize: EntityGridQuery.MaxPageSize), cancellationToken).ConfigureAwait(false);
         var open = grid.Rows.FirstOrDefault(row => string.Equals(row.Values.GetValueOrDefault("RevisionOf"), publishedPostId, StringComparison.Ordinal));
+        if (open is not null && !string.Equals(open.Values.GetValueOrDefault("Author"), authorId, StringComparison.Ordinal))
+        {
+            throw new BusinessRuleException("Another author already has an open revision of this post; an administrator must apply or discard it first.");
+        }
+
         string revisionId;
         if (open is not null)
         {

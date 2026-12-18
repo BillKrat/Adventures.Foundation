@@ -10,7 +10,9 @@ public sealed class DashboardRightsTests
         PublishedPosts: 5, DraftPosts: 2, PublishedPages: 3, DraftPages: 1, Exceptions: 9, CollaborationWaiting: 4, CommentsPending: 6,
         DraftPostList: [new DashboardItem("p1", "Secret draft post")],
         DraftPageList: [new DashboardItem("g1", "Secret draft page")],
-        LatestComments: [new DashboardComment("c1", "Reader", "A post", "Pending", "2026-11-24", "an excerpt")]);
+        LatestComments: [new DashboardComment("c1", "Reader", "A post", "Pending", "2026-11-24", "an excerpt")],
+        RevisionsWaiting: 2,
+        RevisionList: [new DashboardRevision("r1", "Secret revision", "p1", "Secret original")]);
 
     private static HashSet<string> Rights_(params string[] rights) => [.. rights];
 
@@ -23,6 +25,8 @@ public sealed class DashboardRightsTests
         Assert.Empty(shown.DraftPostList);
         Assert.Empty(shown.DraftPageList);
         Assert.Empty(shown.LatestComments);
+        Assert.Equal(0, shown.RevisionsWaiting);
+        Assert.Empty(shown.RevisionList);
     }
 
     [Fact]
@@ -31,6 +35,9 @@ public sealed class DashboardRightsTests
         Assert.Equal(2, DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.PostsRead)).DraftPosts);
         Assert.Single(DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.PostsRead)).DraftPostList);
         Assert.Empty(DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.PostsRead)).DraftPageList);
+        Assert.Equal(2, DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.PostsRead)).RevisionsWaiting);
+        Assert.Single(DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.PostsRead)).RevisionList);
+        Assert.Empty(DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.PagesRead)).RevisionList);
         Assert.Single(DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.PagesRead)).DraftPageList);
         Assert.Equal(9, DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.DiagnosticsRead)).Exceptions);
         Assert.Equal(4, DashboardSummary.Restrict(Full(), Rights_(Rights.AdminAccess, Rights.CollaborationRead)).CollaborationWaiting);

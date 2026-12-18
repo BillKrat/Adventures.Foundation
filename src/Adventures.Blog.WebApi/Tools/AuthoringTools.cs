@@ -51,11 +51,11 @@ public static class AuthoringTools
             Scope, "PUT", "api/author/posts/{id}"),
         new AppTool(
             "propose_revision",
-            "Proposes changes to one of the authoring account's own PUBLISHED posts without changing what readers see: it creates a hidden draft copy carrying the changes, marked as a revision of the post (asking again updates the same revision). An administrator applies or discards it in the admin. Name only what changes; everything else carries over from the published post, and the published address never changes.",
+            "Proposes changes to a PUBLISHED post, by any author (find the id with find_post_by_slug or list_my_posts), without changing what readers see: it creates a hidden draft copy carrying the changes, marked as a revision of the post (asking again updates the same revision). An administrator applies or discards it in the admin. Name only what changes; everything else carries over from the published post, and the published address never changes.",
             """
             { "type": "object",
               "properties": {
-                "id": { "type": "string", "description": "The published post id from list_my_posts." },
+                "id": { "type": "string", "description": "The published post id from list_my_posts or find_post_by_slug." },
                 "title": { "type": "string" }, "content": { "type": "string", "description": "The new Markdown body." }, "description": { "type": "string" },
                 "categories": { "type": "array", "items": { "type": "string" } }, "tags": { "type": "array", "items": { "type": "string" } },
                 "enableComments": { "type": "boolean" } },

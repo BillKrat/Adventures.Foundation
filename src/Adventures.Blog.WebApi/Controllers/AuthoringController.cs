@@ -12,8 +12,8 @@ public sealed record TermRequest(string? Name);
 /// <summary>
 /// The drafts-only authoring surface for Claude (machine identity <c>claude-author</c>, scope <c>content.draft</c>), reached
 /// directly or through the MCP server write tools. It can create and revise drafts of its own posts, list them, and list and
-/// create categories and tags by name. It has no route to publish a post, to change a published one, or to change anyone
-/// else's: those stay administrator actions in the admin (see <see cref="IContentAuthoring"/>). Every post is authored by the
+/// create categories and tags by name. It has no route to publish a post, to change a published one directly, or to change anyone
+/// else's draft or post: those stay administrator actions in the admin (a revision of a published post, by any author, is only a hidden proposal that an administrator applies or discards) (see <see cref="IContentAuthoring"/>). Every post is authored by the
 /// account mapped to the calling client (<c>Authoring:ClientAuthors:{clientId}</c>), else the configured author account
 /// (<c>Authoring:AuthorUserName</c>, default "Claude"); see <see cref="AuthoringIdentity"/>.
 /// </summary>
@@ -57,7 +57,7 @@ public sealed class AuthoringController(IContentAuthoring authoring, IConfigurat
     public Task<IActionResult> AddComment(string id, [FromBody] AuthoringCommentRequest entry, CancellationToken cancellationToken) =>
         GuardedAsync(async () => (IActionResult)StatusCode(StatusCodes.Status201Created, await authoring.AddCommentAsync(Author, id, entry.Text ?? string.Empty, cancellationToken)));
 
-    /// <summary>Proposes changes to one of the author own published posts as a hidden revision draft; an administrator applies or discards it.</summary>
+    /// <summary>Proposes changes to a published post, by any author, as a hidden revision draft; an administrator applies or discards it.</summary>
     [HttpPost("posts/{id}/revision")]
     public Task<IActionResult> ProposeRevision(string id, [FromBody] DraftPost changes, CancellationToken cancellationToken) =>
         GuardedAsync(async () =>
