@@ -84,6 +84,34 @@ public sealed class StartupReaderTests
     }
 
     [Fact]
+    public async Task EveryPartIsTimed_IncludingOneThatFailed_SoASlowStartUpCanBeTracedToAPart()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddStartup();
+        services.AddStartupSection("/api/public/slow", async (_, ct) => { await Task.Delay(30, ct); return "slow"; });
+        services.AddStartupSection("/api/public/broken", (_, _) => throw new InvalidOperationException("store down"));
+        var scope = services.BuildServiceProvider().CreateScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+
+        var answer = await scope.ServiceProvider.GetRequiredService<StartupReader>().ReadAsync(context, CancellationToken.None);
+
+        Assert.Equal(["/api/public/slow", "/api/public/broken"], answer.Timings.Select(t => t.Path));
+        Assert.True(answer.Timings[0].Duration >= TimeSpan.FromMilliseconds(25));
+        Assert.True(answer.Timings[0].Succeeded);
+        Assert.False(answer.Timings[1].Succeeded);
+    }
+
+    [Fact]
+    public async Task TheTimingsAreNotSentToThePage()
+    {
+        var answer = new StartupAnswers(new Dictionary<string, object?>()) { Timings = [new StartupSectionTiming("/api/x", TimeSpan.FromSeconds(1), true)] };
+
+        Assert.DoesNotContain("Timings", System.Text.Json.JsonSerializer.Serialize(answer), StringComparison.OrdinalIgnoreCase);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
     public async Task AnAddressWithNoTenantIsNotSwallowed_TheRequestIsRefusedAsEveryRouteWouldBe() =>
         await Assert.ThrowsAsync<TenantRequiredException>(() => ReadAsync(s => s.AddStartupSection("/api/public/menu", (_, _) => throw new TenantRequiredException())));
 
