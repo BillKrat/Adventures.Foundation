@@ -296,4 +296,65 @@ public sealed class ContentAuthoringTests : IAsyncLifetime
         Assert.Null(await _authoring.ProposeRevisionAsync("Claude", "no-such-post", new DraftPost(string.Empty)));
         await Assert.ThrowsAsync<BusinessRuleException>(() => bll.DiscardRevisionAsync(id)); // a normal post is not a revision
     }
+
+    [Fact]
+    public async Task FindBySlug_ReportsTheHolderOfAnAddress_WithoutAnyContent()
+    {
+        var created = await _authoring.CreateDraftAsync("Claude", new DraftPost("Where Is It", Content: "secret body", Slug: "where-is-it"));
+
+        var found = Assert.Single(await _authoring.FindBySlugAsync("Claude", "where-is-it"));
+
+        Assert.Equal(created.Id, found.Id);
+        Assert.Equal("Where Is It", found.Title);
+        Assert.Equal("where-is-it", found.Slug);
+        Assert.False(found.IsPublished);
+        Assert.True(found.IsMine);
+        Assert.Equal("Claude", found.Author);
+        Assert.Null(found.RevisionOf);
+    }
+
+    [Fact]
+    public async Task FindBySlug_IgnoresCaseAndSurroundingSpaces_LikeTheAddressCheck()
+    {
+        await _authoring.CreateDraftAsync("Claude", new DraftPost("Mixed Case", Slug: "mixed-case"));
+
+        Assert.Single(await _authoring.FindBySlugAsync("Claude", "  MIXED-case "));
+    }
+
+    [Fact]
+    public async Task FindBySlug_SeesSomeoneElsesPost_AndSaysItIsNotMine()
+    {
+        var foreign = await _authoring.CreateDraftAsync("Admin", new DraftPost("Admins Post", Slug: "admins-post"));
+        await _services.GetRequiredService<IPostBll>().PublishAsync(foreign.Id);
+
+        var found = Assert.Single(await _authoring.FindBySlugAsync("Claude", "admins-post"));
+
+        Assert.Equal(foreign.Id, found.Id);
+        Assert.False(found.IsMine);
+        Assert.Equal("Admin", found.Author);
+        Assert.True(found.IsPublished);
+        // the same view explains the refusal a create gets for that address
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.CreateDraftAsync("Claude", new DraftPost("Another", Slug: "admins-post")));
+        Assert.Contains(found.Title, refused.Message);
+    }
+
+    [Fact]
+    public async Task FindBySlug_NoHolder_IsAnEmptyListNotAnError()
+    {
+        Assert.Empty(await _authoring.FindBySlugAsync("Claude", "nobody-has-this-address"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task FindBySlug_ABlankAddress_IsRefused(string slug)
+    {
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.FindBySlugAsync("Claude", slug));
+    }
+
+    [Fact]
+    public async Task FindBySlug_AnOverlongAddress_IsRefused()
+    {
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.FindBySlugAsync("Claude", new string('a', 201)));
+    }
 }

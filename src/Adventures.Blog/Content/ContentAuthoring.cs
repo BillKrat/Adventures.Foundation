@@ -19,6 +19,13 @@ public sealed record DraftPost(
 public sealed record DraftSummary(
     string Id, string Title, string Slug, bool IsPublished, string? DatePublished, IReadOnlyList<string> Categories, IReadOnlyList<string> Tags, string? RevisionOf = null, string? Approval = null);
 
+/// <summary>
+/// Who holds a post address, as the authoring surface reports it: metadata only, never the content or the conversation. It is what
+/// the address check sees, so it explains a refusal ("the address is already used by ..."): the post's id, title, state, whether the
+/// caller wrote it, its author's user name, and, for a hidden proposed revision, the post it revises.
+/// </summary>
+public sealed record SlugHolder(string Id, string Title, string Slug, bool IsPublished, string? DatePublished, bool IsMine, string? Author, string? RevisionOf);
+
 /// <summary>A category or tag as the authoring surface reports it.</summary>
 public sealed record TaxonomyTerm(string Id, string Name);
 
@@ -43,6 +50,12 @@ public interface IContentAuthoring
     Task<DraftSummary?> ProposeRevisionAsync(string authorUserName, string publishedPostId, DraftPost changes, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DraftSummary>> ListMineAsync(string authorUserName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The posts, by any author and in any state, whose address is <paramref name="slug"/> (any case, surrounding spaces ignored, as the
+    /// address check does). Empty when nobody holds it. Metadata only; a blank or overlong address is refused.
+    /// </summary>
+    Task<IReadOnlyList<SlugHolder>> FindBySlugAsync(string authorUserName, string slug, CancellationToken cancellationToken = default);
 
     /// <summary>The conversation under one of the author own posts (oldest first). Refused for a post that is someone else's.</summary>
     Task<IReadOnlyList<ConversationEntry>> ListCommentsAsync(string authorUserName, string postId, CancellationToken cancellationToken = default);
@@ -215,6 +228,53 @@ public sealed class ContentAuthoring(
             .Where(row => string.Equals(row.Values.GetValueOrDefault("Author"), authorId, StringComparison.Ordinal))
             .Select(row => Summarise(row, all.Schema))
             .ToList();
+    }
+
+    public const int MaxSlugLength = 200;
+
+    public async Task<IReadOnlyList<SlugHolder>> FindBySlugAsync(string authorUserName, string slug, CancellationToken cancellationToken = default)
+    {
+        var wanted = slug?.Trim();
+        if (string.IsNullOrEmpty(wanted))
+        {
+            throw new BusinessRuleException("A slug is required.");
+        }
+
+        if (wanted.Length > MaxSlugLength)
+        {
+            throw new BusinessRuleException($"A slug is at most {MaxSlugLength} characters.");
+        }
+
+        var callerId = await AuthorIdAsync(authorUserName, cancellationToken).ConfigureAwait(false);
+        var holders = (await postBll.ListAsync(cancellationToken).ConfigureAwait(false))
+            .Where(p => p.EntityId is not null && string.Equals((p.GetValue("Slug") as string)?.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var names = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var result = new List<SlugHolder>();
+        foreach (var post in holders)
+        {
+            var authorId = post.GetValue("Author")?.ToString();
+            string? author = null;
+            if (!string.IsNullOrEmpty(authorId) && !names.TryGetValue(authorId, out author))
+            {
+                var form = await users.GetFormAsync(authorId, cancellationToken).ConfigureAwait(false);
+                author = form?.Entity.Values.GetValueOrDefault("UserName");
+                names[authorId] = author;
+            }
+
+            result.Add(new SlugHolder(
+                post.EntityId!.Value.ToString(),
+                post.GetValue("Title") as string ?? string.Empty,
+                post.GetValue("Slug") as string ?? string.Empty,
+                string.Equals(post.GetValue("IsPublished")?.ToString(), "true", StringComparison.OrdinalIgnoreCase),
+                post.GetValue("DatePublished") is DateTimeOffset published ? published.ToString("o", System.Globalization.CultureInfo.InvariantCulture) : post.GetValue("DatePublished")?.ToString(),
+                string.Equals(authorId, callerId, StringComparison.Ordinal),
+                author,
+                post.GetValue("RevisionOf") is string of && of.Length > 0 ? of : null));
+        }
+
+        return result.OrderBy(h => h.RevisionOf is not null).ThenBy(h => h.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public async Task<IReadOnlyList<TaxonomyTerm>> ListCategoriesAsync(CancellationToken cancellationToken = default) =>

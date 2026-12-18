@@ -16,6 +16,11 @@ public static class AuthoringTools
             """{ "type": "object", "properties": {} }""",
             Scope, "GET", "api/author/posts"),
         new AppTool(
+            "find_post_by_slug",
+            "Finds which post holds a URL address (slug), whoever wrote it and in any state, draft or published. Returns a list (empty when nobody holds it) of id, title, slug, whether published, the publication date, whether the authoring account wrote it, its author's user name, and revisionOf for a hidden proposed revision. Metadata only: never the content. Use it when create_draft_post or update_draft_post says 'the address is already used', or to check an address before using it; the id it returns is what propose_revision needs for your own posts.",
+            """{ "type": "object", "properties": { "slug": { "type": "string", "description": "The address to look up, for example my-post-title (any case; at most 200 characters)." } }, "required": ["slug"] }""",
+            Scope, "GET", "api/author/posts/by-slug/{slug}"),
+        new AppTool(
             "create_draft_post",
             "Creates a blog post as a DRAFT under the authoring account. It can never publish: an administrator reviews and publishes in the admin. Content is Markdown. Categories and tags are given by name and are created when they do not exist.",
             """

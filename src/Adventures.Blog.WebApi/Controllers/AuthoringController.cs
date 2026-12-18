@@ -30,6 +30,11 @@ public sealed class AuthoringController(IContentAuthoring authoring, IConfigurat
     public async Task<ActionResult<IReadOnlyList<DraftSummary>>> Mine(CancellationToken cancellationToken) =>
         Ok(await authoring.ListMineAsync(Author, cancellationToken));
 
+    /// <summary>Who holds this address, by any author in any state (metadata only): the explanation for a refused create or update.</summary>
+    [HttpGet("posts/by-slug/{slug}")]
+    public Task<IActionResult> FindBySlug(string slug, CancellationToken cancellationToken) =>
+        GuardedAsync(async () => (IActionResult)Ok(await authoring.FindBySlugAsync(Author, slug, cancellationToken)));
+
     [HttpPost("posts")]
     public Task<IActionResult> Create([FromBody] DraftPost draft, CancellationToken cancellationToken) =>
         GuardedAsync(async () => (IActionResult)StatusCode(StatusCodes.Status201Created, await authoring.CreateDraftAsync(Author, draft, cancellationToken)));

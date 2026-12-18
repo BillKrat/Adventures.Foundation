@@ -38,6 +38,16 @@ public sealed class AuthoringControllerTests
         public Task<DraftSummary?> ProposeRevisionAsync(string authorUserName, string publishedPostId, DraftPost changes, CancellationToken cancellationToken = default) =>
             Throw is null ? Task.FromResult<DraftSummary?>(Missing ? null : Summary(publishedPostId)) : throw Throw;
 
+        public (string Author, string Slug)? LastFind { get; private set; }
+
+        public Task<IReadOnlyList<SlugHolder>> FindBySlugAsync(string authorUserName, string slug, CancellationToken cancellationToken = default)
+        {
+            LastFind = (authorUserName, slug);
+            return Throw is null
+                ? Task.FromResult<IReadOnlyList<SlugHolder>>(Missing ? [] : [new SlugHolder("p9", "Held", slug, true, "2026-12-10T00:00:00.0000000+00:00", false, "Copilot", null)])
+                : throw Throw;
+        }
+
         public Task<IReadOnlyList<DraftSummary>> ListMineAsync(string authorUserName, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<DraftSummary>>([Summary()]);
 
@@ -159,5 +169,40 @@ public sealed class AuthoringControllerTests
 
         Assert.IsType<BadRequestObjectResult>(await controller.EnsureCategory(new TermRequest("  "), CancellationToken.None));
         Assert.IsType<OkObjectResult>(await controller.EnsureTag(new TermRequest("MCP"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FindBySlug_AsksForTheCallersAuthor_AndAnEmptyAnswerIsOkNotNotFound()
+    {
+        var authoring = new FakeAuthoring();
+        var controller = Build(authoring, "Claude");
+
+        var found = await controller.FindBySlug("held-address", CancellationToken.None);
+        authoring.Missing = true;
+        var none = await controller.FindBySlug("nobody", CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(found);
+        Assert.Equal(("Claude", "nobody"), authoring.LastFind);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<SlugHolder>>(Assert.IsType<OkObjectResult>(none).Value));
+    }
+
+    [Fact]
+    public async Task FindBySlug_ABusinessRuleFailureIsReportedLikeEveryOtherAuthoringRefusal()
+    {
+        var authoring = new FakeAuthoring { Throw = new BusinessRuleException("A slug is required.") };
+
+        var result = await Build(authoring).FindBySlug(" ", CancellationToken.None);
+
+        Assert.IsType<ConflictObjectResult>(result);
+    }
+
+    [Fact]
+    public void FindPostBySlug_IsAReadOnlyToolUnderTheDraftScope()
+    {
+        var tool = Assert.Single(AuthoringTools.All.Cast<Adventures.Tools.AppTool>(), t => t.Name == "find_post_by_slug");
+
+        Assert.Equal("GET", tool.Method);
+        Assert.Equal("api/author/posts/by-slug/{slug}", tool.PathTemplate);
+        Assert.Equal(AuthoringTools.Scope, tool.RequiredScope);
     }
 }
