@@ -14,7 +14,8 @@ public class HealthController(
     Microsoft.Extensions.Options.IOptions<AnthropicOptions>? anthropic = null,
     TimeProvider? clock = null,
     IConfiguration? configuration = null,
-    HealthSnapshotCache? snapshots = null) : ControllerBase
+    HealthSnapshotCache? snapshots = null,
+    IHostWarmer? hostWarmer = null) : ControllerBase
 {
     /// <summary>A failing dependency reaches the exception log (and the admin icon) at most once per signature per hour.</summary>
     internal static readonly TimeSpan ProbeFailureWindow = TimeSpan.FromHours(1);
@@ -39,10 +40,14 @@ public class HealthController(
     [Microsoft.AspNetCore.Authorization.AllowAnonymous]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(Adventures.WebApi.RequestHardening.HealthPolicy)]
     [HttpGet]
-    public async Task<ActionResult<PublicHealthResponse>> Get(CancellationToken cancellationToken)
+    public async Task<ActionResult<PublicHealthResponse>> Get(CancellationToken cancellationToken = default, [FromQuery] string? hosts = null)
     {
         var full = await SnapshotAsync(cancellationToken);
-        var response = new PublicHealthResponse(full.Status, full.TimestampUtc, full.LiveData);
+        // ?hosts=all also asks for every registered site's first screen (see HostWarmer): a scheduled check keeps them all remembered and sees one that fails.
+        // The counts only: no host name leaves this route.
+        var warmed = hostWarmer is not null && string.Equals(hosts, "all", StringComparison.Ordinal) ? await hostWarmer.WarmAsync(cancellationToken) : null;
+        var status = warmed is { Failed: > 0 } && full.Status == "Healthy" ? "Degraded" : full.Status;
+        var response = new PublicHealthResponse(status, full.TimestampUtc, full.LiveData, warmed);
         return full.Status == "Unhealthy" ? StatusCode(StatusCodes.Status503ServiceUnavailable, response) : Ok(response);
     }
 
@@ -166,7 +171,7 @@ public class HealthController(
 public sealed record DependencyHealth(string Name, string Status, long DurationMs, string? Detail);
 
 /// <summary>What an anonymous caller sees: the overall status, when it was taken, and whether this is a local run on the live store.</summary>
-public sealed record PublicHealthResponse(string Status, DateTimeOffset TimestampUtc, bool LiveData = false);
+public sealed record PublicHealthResponse(string Status, DateTimeOffset TimestampUtc, bool LiveData = false, HostWarmSummary? Hosts = null);
 
 /// <summary>Healthy, Degraded (a dependency other than the database failed) or Unhealthy (the database failed; HTTP 503).</summary>
 public record HealthResponse(

@@ -242,4 +242,63 @@ public class HealthControllerTests
             .Detail(CancellationToken.None);
         Assert.Single(log.Throttled);
     }
+
+    private sealed class FakeWarmer(Adventures.WebApi.HostWarmSummary? summary) : Adventures.WebApi.IHostWarmer
+    {
+        public int Calls { get; private set; }
+
+        public Task<Adventures.WebApi.HostWarmSummary?> WarmAsync(CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(summary);
+        }
+    }
+
+    private static HealthController WithWarmer(Adventures.WebApi.IHostWarmer warmer) =>
+        new(Probes(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { message = "hello" }) })), hostWarmer: warmer);
+
+    [Fact]
+    public async Task Get_WithHostsAll_ChecksEveryHostAndSaysHowManyAnsweredBadly()
+    {
+        var warmer = new FakeWarmer(new Adventures.WebApi.HostWarmSummary(3, 0, 420));
+
+        var result = await WithWarmer(warmer).Get(CancellationToken.None, "all");
+
+        var response = Assert.IsType<PublicHealthResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("Healthy", response.Status);
+        Assert.Equal(new Adventures.WebApi.HostWarmSummary(3, 0, 420), response.Hosts);
+        Assert.Equal(1, warmer.Calls);
+    }
+
+    [Fact]
+    public async Task Get_WithHostsAll_IsDegraded_WhenAHostFailed_ButStillAnswers200()
+    {
+        var result = await WithWarmer(new FakeWarmer(new Adventures.WebApi.HostWarmSummary(3, 1, 900))).Get(CancellationToken.None, "all");
+
+        var response = Assert.IsType<PublicHealthResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("Degraded", response.Status);
+        Assert.Equal(1, response.Hosts!.Failed);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("one.example")]
+    public async Task Get_WithoutHostsAll_DoesNotCheckAnyHost(string? hosts)
+    {
+        var warmer = new FakeWarmer(new Adventures.WebApi.HostWarmSummary(3, 0, 1));
+
+        var result = await WithWarmer(warmer).Get(CancellationToken.None, hosts);
+
+        Assert.Null(Assert.IsType<PublicHealthResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).Hosts);
+        Assert.Equal(0, warmer.Calls);
+    }
+
+    [Fact]
+    public async Task Get_WithHostsAll_AnswersNormally_WhenThisHostIsNotSetUpForIt()
+    {
+        var result = await WithWarmer(new FakeWarmer(null)).Get(CancellationToken.None, "all");
+
+        Assert.Null(Assert.IsType<PublicHealthResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).Hosts);
+    }
 }

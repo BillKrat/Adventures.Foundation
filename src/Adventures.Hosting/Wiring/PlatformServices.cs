@@ -74,6 +74,11 @@ internal static class AppPlatformServices
             // No retries: this client only serves the health probe, so /api/health answers promptly and says what failed (the default resilience handler would turn one failure into eight seconds of waiting).
             services.AddServiceClient("McpServer", sp => new Uri(Adventures.WebApi.SiteDomain.McpBaseUrl(sp.GetRequiredService<IConfiguration>())
                 ?? throw new InvalidOperationException("McpServer:BaseUrl is not configured.")), TimeSpan.FromSeconds(10), noRetries: true);
+            // /api/health?hosts=all: reads every registered site's first screen through this API's own public address (Health:WarmBaseUrl; unset means off).
+            services.AddHttpClient(Adventures.WebApi.HostWarmer.ClientName);
+            services.AddSingleton<Adventures.WebApi.IHostWarmer>(sp => new Adventures.WebApi.HostWarmer(
+                sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<IConfiguration>(),
+                TimeProvider.System, sp.GetRequiredService<ILoggerFactory>().CreateLogger<Adventures.WebApi.HostWarmer>()));
             services.AddCorrelationId();
             services.AddFailureReporting();
             services.AddScoped<IDependencyProbes>(sp => new DependencyProbes(
