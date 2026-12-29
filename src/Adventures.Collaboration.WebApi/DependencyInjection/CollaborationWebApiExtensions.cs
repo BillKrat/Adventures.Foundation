@@ -20,6 +20,8 @@ public static class CollaborationWebApiExtensions
         }
 
         builder.Services.AddCollaborationAdminMenu();
+        builder.Services.AddOptions<ChatSettings>().BindConfiguration("CollaborationChat");
+        builder.Services.AddSingleton<ChatProvider>();
 
         return builder.AddApplicationPart(typeof(CollaborationWebApiExtensions).Assembly);
     }
