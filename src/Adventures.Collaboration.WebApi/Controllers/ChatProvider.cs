@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Net.Http.Json;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -31,7 +30,9 @@ public sealed class ChatProvider(IOptions<ChatSettings> options, HttpMessageHand
     public bool Enabled => settings.Provider is "OpenAI" or "Anthropic" && !string.IsNullOrWhiteSpace(settings.Model)
         && !string.IsNullOrWhiteSpace(settings.ApiKey) && settings.CallsPerHour > 0;
     public string Provider => settings.Provider;
-    public string Model => settings.Model;
+    // Allow the display label for this model without rewriting arbitrary provider IDs.
+    public string Model => Provider == "OpenAI" && settings.Model.Trim().Equals("GPT-6.2 Sol", StringComparison.OrdinalIgnoreCase)
+        ? "gpt-6.2-sol" : settings.Model.Trim();
 
     public bool Reserve()
     {

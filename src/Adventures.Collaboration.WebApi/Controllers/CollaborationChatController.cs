@@ -57,7 +57,14 @@ public sealed class CollaborationChatController(ChatProvider provider, IEntityPr
             System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or InvalidDataException or FormatException)
         {
             // Never forward a provider error body or mark a partial answer as complete.
-            if (!token.IsCancellationRequested) await WriteLine(new { failed = true }, token);
+            var reason = ex switch
+            {
+                HttpRequestException { StatusCode: System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.NotFound } => "request",
+                HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden } => "access",
+                HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } => "limit",
+                _ => "incomplete",
+            };
+            if (!token.IsCancellationRequested) await WriteLine(new { failed = true, reason }, token);
         }
         return new EmptyResult();
     }

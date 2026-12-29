@@ -31,6 +31,17 @@ public sealed class ChatProviderTests
         await Assert.ThrowsAsync<InvalidDataException>(() => Read("""data: {"choices":[{"delta":{"content":"cut"}}]}""", true));
     }
 
+    [Theory]
+    [InlineData("OpenAI", "GPT-6.2 Sol", "gpt-6.2-sol")]
+    [InlineData("OpenAI", "gpt-6.2-sol", "gpt-6.2-sol")]
+    [InlineData("OpenAI", "other-id", "other-id")]
+    [InlineData("Anthropic", "GPT-6.2 Sol", "GPT-6.2 Sol")]
+    public void ResolvesOnlyTheSupportedProviderLabel(string provider, string configured, string expected)
+    {
+        using var chat = new ChatProvider(Options.Create(new ChatSettings { Provider = provider, Model = configured }));
+        Assert.Equal(expected, chat.Model);
+    }
+
     [Fact]
     public void LimitsCallsAndRejectsInjectedRolesAndOversizeInput()
     {
