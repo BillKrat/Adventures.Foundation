@@ -103,12 +103,18 @@ public sealed class CollaborationController(IEntityPresenter<CollaborationItem> 
         decorated = decorated with { Schema = decorated.Schema with { Fields = decorated.Schema.Fields.Where(field => !hidden.Contains(field.Name)).ToList() } };
         var link = $"{collectionPath}/{Uri.EscapeDataString(form.Entity.EntityId)}";
         var actions = new List<EntityAction>();
+        if (form.Entity.Values.GetValueOrDefault(CollaborationItem.AbandonReasonField) is { Length: > 0 })
+        {
+            return decorated with { Actions = [new EntityAction("reopen-abandoned", "Reopen abandoned item", $"{link}/reopen-abandoned", "Return this item to its previous queue?")] };
+        }
+
+        decorated = decorated with { Schema = decorated.Schema with { Fields = decorated.Schema.Fields.Where(field => field.Name != CollaborationItem.AbandonReasonField).ToList() } };
         if (kind == CollaborationKinds.Developer)
         {
             var approval = form.Entity.Values.GetValueOrDefault("Approval");
             if (approval == PostApproval.ChangesRequested)
             {
-                // the change request is out: the next move is the reply, so the only action is to take the request back
+                // the change request is out: it must be withdrawn before another review
                 actions.Add(new EntityAction("withdraw-changes", "Cancel change request", $"{link}/withdraw-changes", null));
             }
             else
@@ -140,8 +146,28 @@ public sealed class CollaborationController(IEntityPresenter<CollaborationItem> 
             }
         }
 
+        if (CollaborationItem.CanAbandonItem(kind, form.Entity.Values.GetValueOrDefault("Approval"), form.Entity.Values.GetValueOrDefault("Status")))
+        {
+            actions.Add(new EntityAction("abandon", "Abandon", $"{link}/abandon", null));
+        }
+
         return decorated with { Actions = actions };
     }
+
+    [RequireRight(Rights.CollaborationReview)]
+    [HttpPost("{id}/abandon")]
+    public Task<IActionResult> Abandon(string id, [FromBody] AbandonCollaboration request, CancellationToken cancellationToken) =>
+        ChangeAbandonmentAsync(() => items.AbandonAsync(id, request.Reason, cancellationToken));
+
+    [RequireRight(Rights.CollaborationReview)]
+    [HttpPost("{id}/reopen-abandoned")]
+    public Task<IActionResult> ReopenAbandoned(string id, CancellationToken cancellationToken) =>
+        ChangeAbandonmentAsync(() => items.ReopenAbandonedAsync(id, cancellationToken));
+
+    private Task<IActionResult> ChangeAbandonmentAsync(Func<Task<bool>> change) =>
+        User.HasClaim(claim => claim.Type == "scope")
+            ? Task.FromResult<IActionResult>(Forbid())
+            : GuardedAsync(async () => await change() ? (IActionResult)NoContent() : NotFound());
 
     /// <summary>Takes a change request back: the item returns to Needs review.</summary>
     [RequireRight(Rights.CollaborationWrite)]
@@ -183,6 +209,8 @@ public sealed class CollaborationController(IEntityPresenter<CollaborationItem> 
     public Task<IActionResult> Migrate([FromQuery] bool apply, CancellationToken cancellationToken) =>
         GuardedAsync(async () => (IActionResult)Ok(await migration.RunAsync(apply, cancellationToken)));
 }
+
+public sealed record AbandonCollaboration(string? Reason);
 
 /// <summary>The tags of collaboration items for administrators: the six standard admin actions and nothing more.</summary>
 [ApiController]

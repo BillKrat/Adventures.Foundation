@@ -10,7 +10,21 @@ namespace Adventures.Collaboration;
 /// project. Not a post: it is never public and never published, so no public query can return it. Its schema ships in
 /// Sql/seed/seed-015-collaboration.nq. The conversation under it is the same shared conversation posts use (see <see cref="IConversation"/>).
 /// </summary>
-public sealed class CollaborationItem(EntitySchema schema) : DynamicEntity(schema);
+public sealed class CollaborationItem(EntitySchema schema) : DynamicEntity(schema)
+{
+    public const string AbandonReasonField = "AbandonReason";
+
+    public string? AbandonReason => GetValue(AbandonReasonField) as string;
+
+    public bool CanAbandon => AbandonReason is null && CanAbandonItem(GetValue("Kind") as string, GetValue("Approval") as string, GetValue("Status") as string);
+
+    public static bool CanAbandonItem(string? kind, string? approval, string? status) => kind switch
+    {
+        CollaborationKinds.Developer => approval is PostApproval.NeedsReview or PostApproval.ChangesRequested,
+        CollaborationKinds.Research => status == ResearchStatus.Open,
+        _ => false,
+    };
+}
 
 /// <summary>Where a collaboration item lives in the store.</summary>
 public static class CollaborationConstants
@@ -72,11 +86,17 @@ public interface ICollaborationBll : IEntityBll<CollaborationItem>
 
     /// <summary>Sets the state of a Research item to one of <see cref="ResearchStatus.All"/>. False when the item does not exist; refused for a Developer item (it is reviewed) or an unknown state.</summary>
     Task<bool> SetStatusAsync(string itemId, string status, CancellationToken cancellationToken = default);
+
+    Task<bool> AbandonAsync(string itemId, string? reason, CancellationToken cancellationToken = default);
+
+    Task<bool> ReopenAbandonedAsync(string itemId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The collaboration rules: a new item has a kind (Developer unless said otherwise), a creation date, and a Developer item starts as needing review.</summary>
 public sealed class CollaborationBll(IEntityDal<CollaborationItem> items, IPlugins? plugins = null) : EntityBll<CollaborationItem>(items), ICollaborationBll
 {
+    public const int MaxAbandonReasonLength = 500;
+
     public override async Task<CollaborationItem> CreateAsync(CollaborationItem entity, CancellationToken cancellationToken = default)
     {
         var kind = entity.GetValue("Kind") as string;
@@ -131,6 +151,7 @@ public sealed class CollaborationBll(IEntityDal<CollaborationItem> items, IPlugi
             throw new BusinessRuleException("Only a Research item has a status; a Developer item is reviewed.");
         }
 
+        RequireActive(item);
         item.Set("Status", Guid.NewGuid().ToString(), status);
         await Dal.UpdateAsync(item, cancellationToken).ConfigureAwait(false);
         return true;
@@ -154,6 +175,7 @@ public sealed class CollaborationBll(IEntityDal<CollaborationItem> items, IPlugi
             throw new BusinessRuleException("Only a Developer item is reviewed; a Research item has no approval.");
         }
 
+        RequireActive(item);
         item.Set("Approval", Guid.NewGuid().ToString(), status);
         if (status == PostApproval.Approved)
         {
@@ -169,6 +191,56 @@ public sealed class CollaborationBll(IEntityDal<CollaborationItem> items, IPlugi
         await Dal.UpdateAsync(item, cancellationToken).ConfigureAwait(false);
         return true;
     }
+
+    public async Task<bool> AbandonAsync(string itemId, string? reason, CancellationToken cancellationToken = default)
+    {
+        reason = reason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length > MaxAbandonReasonLength)
+        {
+            throw new BusinessRuleException($"Enter an abandonment reason of 1 to {MaxAbandonReasonLength} characters.");
+        }
+
+        var item = await GetAsync(itemId, cancellationToken).ConfigureAwait(false);
+        if (item is null)
+        {
+            return false;
+        }
+
+        if (!item.CanAbandon)
+        {
+            throw new BusinessRuleException("Only active items waiting for review, changes, or research can be abandoned.");
+        }
+
+        item.Set(CollaborationItem.AbandonReasonField, Guid.NewGuid().ToString(), reason);
+        await Dal.UpdateAsync(item, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> ReopenAbandonedAsync(string itemId, CancellationToken cancellationToken = default)
+    {
+        var item = await GetAsync(itemId, cancellationToken).ConfigureAwait(false);
+        if (item is null)
+        {
+            return false;
+        }
+
+        if (item.AbandonReason is null)
+        {
+            throw new BusinessRuleException("Only an abandoned item can be reopened here.");
+        }
+
+        item.Clear(CollaborationItem.AbandonReasonField);
+        await Dal.UpdateAsync(item, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private static void RequireActive(CollaborationItem item)
+    {
+        if (item.AbandonReason is not null)
+        {
+            throw new BusinessRuleException("Reopen the abandoned item before changing its review or research state.");
+        }
+    }
 }
 
 /// <summary>The presenter of collaboration items: the review state is shown but never accepted from a form (the server sets it).</summary>
@@ -176,37 +248,41 @@ public sealed class CollaborationPresenter(ICollaborationBll bll, EntitySchemaOf
     : EntityPresenter<CollaborationItem>(bll, schema.Schema, s => new CollaborationItem(s), relations)
 {
     private const string TagsField = "Tags";
+    private const string QueueFilter = "Queue";
+    private const string Abandoned = "Abandoned";
 
     /// <summary>The list can be filtered by a tag. A person picks the tag by name and the items hold its id, so the name is translated on the way in and back on the way out.</summary>
     public override async Task<EntityGridModel> GetGridAsync(EntityGridQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (tags is null)
-        {
-            return await base.GetGridAsync(query, cancellationToken).ConfigureAwait(false);
-        }
-
-        var all = await tags.ListAsync(cancellationToken).ConfigureAwait(false);
+        var all = tags is null ? Array.Empty<CollaborationTag>() : await tags.ListAsync(cancellationToken).ConfigureAwait(false);
         var q = query.Normalized();
+        var byQueue = string.Equals(q.Filter, QueueFilter, StringComparison.OrdinalIgnoreCase);
+        var abandoned = byQueue && string.Equals(q.FilterValue, Abandoned, StringComparison.OrdinalIgnoreCase);
         string? chosen = null;
-        if (string.Equals(q.Filter, TagsField, StringComparison.OrdinalIgnoreCase))
+        if (byQueue)
+        {
+            query = q with { Filter = null, FilterValue = null };
+        }
+        else if (tags is not null && string.Equals(q.Filter, TagsField, StringComparison.OrdinalIgnoreCase))
         {
             chosen = q.FilterValue;
             var match = all.FirstOrDefault(t => string.Equals(t.GetValue("Name") as string, chosen, StringComparison.OrdinalIgnoreCase));
             query = query with { FilterValue = match?.EntityId?.Value ?? Guid.Empty.ToString() };
         }
 
-        var grid = await base.GetGridAsync(query, cancellationToken).ConfigureAwait(false);
-        if (chosen is not null && grid.Paging is { } paging)
+        var grid = await BuildGridAsync(query, item => (item.AbandonReason is not null) == abandoned, cancellationToken).ConfigureAwait(false);
+        if (grid.Paging is { } paging)
         {
-            grid = grid with { Paging = paging with { FilterValue = chosen } };
+            grid = grid with { Paging = paging with { Filter = byQueue ? QueueFilter : paging.Filter, FilterValue = byQueue ? q.FilterValue : chosen ?? paging.FilterValue } };
         }
 
         var names = all.Select(t => t.GetValue("Name") as string).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList();
-        return names.Count == 0 ? grid : grid with { Filters = [new GridFilter(TagsField, TagsField, names)] };
+        var queue = new GridFilter(QueueFilter, QueueFilter, [Abandoned]);
+        return grid with { Filters = names.Count == 0 ? [queue] : [queue, new GridFilter(TagsField, TagsField, names)] };
     }
 
-    private static readonly HashSet<string> Managed = new(["Approval", "ApprovedBy", "ApprovedAt", "DateCreated", "Status"], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> Managed = new(["Approval", "ApprovedBy", "ApprovedAt", "DateCreated", "Status", CollaborationItem.AbandonReasonField], StringComparer.OrdinalIgnoreCase);
 
     protected override IReadOnlySet<string> ServerManagedFields => Managed;
 
@@ -221,7 +297,7 @@ public sealed class CollaborationPresenter(ICollaborationBll bll, EntitySchemaOf
 
 /// <summary>One collaboration item as the authoring surface reports it.</summary>
 public sealed record CollaborationSummary(
-    string Id, string Title, string Kind, string? Approval, string? Branch, string? Repos, string? DateCreated, string? Status = null, bool? Mine = null, IReadOnlyList<string>? Tags = null);
+    string Id, string Title, string Kind, string? Approval, string? Branch, string? Repos, string? DateCreated, string? Status = null, bool? Mine = null, IReadOnlyList<string>? Tags = null, string? AbandonReason = null);
 
 /// <summary>What an author supplies for a collaboration item.</summary>
 public sealed record CollaborationDraft(
@@ -291,6 +367,11 @@ public sealed class CollaborationAuthoring(
         if (item is null)
         {
             return null;
+        }
+
+        if (item.AbandonReason is not null)
+        {
+            throw new BusinessRuleException("Ask a reviewer to reopen the abandoned item before revising it.");
         }
 
         if (!string.IsNullOrWhiteSpace(draft.Title))
@@ -473,5 +554,6 @@ public sealed class CollaborationAuthoring(
         item.GetValue("DateCreated") is DateTimeOffset created ? created.ToString("O") : null,
         item.GetValue("Status") as string,
         viewerId is null ? null : string.Equals(item.GetValue("Author") as string, viewerId, StringComparison.Ordinal),
-        item.GetValues("Tags").Select(id => tagNames.GetValueOrDefault(id?.ToString() ?? string.Empty)).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList());
+        item.GetValues("Tags").Select(id => tagNames.GetValueOrDefault(id?.ToString() ?? string.Empty)).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList(),
+        item.AbandonReason);
 }

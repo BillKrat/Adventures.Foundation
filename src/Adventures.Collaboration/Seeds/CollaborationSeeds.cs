@@ -13,6 +13,7 @@ public static class CollaborationSeeds
         new("seed-017-research.nq", CollaborationConstants.ResearchSeedName),
         new("seed-029-comment-edited.nq", CollaborationConstants.CommentEditedSeedName),
         new("seed-030-collaboration-tags.nq", CollaborationConstants.TagsSeedName),
+        new("seed-031-collaboration-abandon.nq", "031-collaboration-abandon"),
     ];
 }
 

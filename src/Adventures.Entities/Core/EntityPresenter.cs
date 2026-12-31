@@ -98,7 +98,10 @@ public class EntityPresenter<TEntity>(
         return entities.Select(entity => EntityFormModel.From(Schema, entity).Entity).ToArray();
     }
 
-    public virtual async Task<EntityGridModel> GetGridAsync(EntityGridQuery query, CancellationToken cancellationToken = default)
+    public virtual Task<EntityGridModel> GetGridAsync(EntityGridQuery query, CancellationToken cancellationToken = default) =>
+        BuildGridAsync(query, null, cancellationToken);
+
+    protected async Task<EntityGridModel> BuildGridAsync(EntityGridQuery query, Func<TEntity, bool>? include, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var all = await Bll.ListAsync(cancellationToken).ConfigureAwait(false);
@@ -107,7 +110,7 @@ public class EntityPresenter<TEntity>(
             query = query with { Sort = fallback.Field, Descending = fallback.Descending };
         }
 
-        var (page, paging) = EntityGridPager.Apply(Schema, all, query);
+        var (page, paging) = EntityGridPager.Apply(Schema, include is null ? all : all.Where(include).ToArray(), query);
         var grid = EntityGridModel.From(Schema, page, ReadOnlyFields, ListHiddenFields);
         if (relations is not null)
         {

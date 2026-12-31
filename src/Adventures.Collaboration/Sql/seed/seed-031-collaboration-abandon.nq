@@ -1,0 +1,7 @@
+<https://schema.global-webnet.com/collaboration/CollaborationItem> <https://global-webnet.com/ontology/schema#field> <https://schema.global-webnet.com/collaboration/CollaborationItem/AbandonReason> <https://global-webnet.com/graph/collaboration> .
+<https://schema.global-webnet.com/collaboration/CollaborationItem/AbandonReason> <https://global-webnet.com/ontology/schema#name> "AbandonReason" <https://global-webnet.com/graph/collaboration> .
+<https://schema.global-webnet.com/collaboration/CollaborationItem/AbandonReason> <https://global-webnet.com/ontology/schema#fieldType> "String" <https://global-webnet.com/graph/collaboration> .
+<https://schema.global-webnet.com/collaboration/CollaborationItem/AbandonReason> <https://global-webnet.com/ontology/schema#predicate> <https://global-webnet.com/ontology/collaboration#abandonReason> <https://global-webnet.com/graph/collaboration> .
+<https://schema.global-webnet.com/collaboration/CollaborationItem/AbandonReason> <https://global-webnet.com/ontology/schema#order> "15" <https://global-webnet.com/graph/collaboration> .
+<https://schema.global-webnet.com/collaboration/CollaborationItem/AbandonReason> <https://global-webnet.com/ontology/schema#label> "Abandoned reason" <https://global-webnet.com/graph/collaboration> .
+<https://schema.global-webnet.com/collaboration/CollaborationItem/AbandonReason> <https://global-webnet.com/ontology/schema#listVisible> "false" <https://global-webnet.com/graph/collaboration> .
