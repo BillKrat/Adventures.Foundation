@@ -88,12 +88,14 @@ public abstract class NQuadStoreContractTests : IAsyncLifetime
         if (Store is null) return;
         var mine = Quad("https://acme.example/widget/1", RdfType, Widget, "https://acme.example/graph/mine");
         var mineTitle = Quad(mine.Subject, DcTitle, "Mine", "https://acme.example/graph/mine");
+        var duplicateType = Quad(mine.Subject, RdfType, Widget, "https://acme.example/graph/mine");
+        var titleMarker = Quad(mineTitle.Id.ToString(), SupersededAt, "2026-12-18T00:00:00Z", "https://acme.example/graph/history");
         var theirs = Quad("https://acme.example/widget/2", RdfType, Widget, "https://acme.example/graph/theirs");
-        await Store.InsertManyAsync([mine, mineTitle, theirs]);
+        await Store.InsertManyAsync([mine, mineTitle, duplicateType, titleMarker, theirs]);
 
         var found = await Store.QueryByTypeAsync(RdfType, Widget, "https://acme.example/graph/mine");
 
-        Assert.Equal(new[] { mine.Id, mineTitle.Id }.Order(), found.Select(q => q.Id).Order());
+        Assert.Equal(new[] { mine.Id, mineTitle.Id, duplicateType.Id, titleMarker.Id }.Order(), found.Select(q => q.Id).Order());
     }
 
     [Fact]

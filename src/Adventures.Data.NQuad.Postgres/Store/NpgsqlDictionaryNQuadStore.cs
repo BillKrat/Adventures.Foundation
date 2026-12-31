@@ -281,8 +281,10 @@ public sealed partial class NpgsqlDictionaryNQuadStore : INQuadStore, INQuadStor
                  own AS (SELECT q.id, q.g, q.s, q.p, q.o, q.lit FROM {_quads} q WHERE q.s IN (SELECT s FROM typed))
             SELECT id, g, s, p, o, lit FROM own
             UNION ALL
-            SELECT m.id, m.g, m.s, m.p, m.o, m.lit FROM {_quads} m
-            WHERE m.s IN (SELECT t.id FROM {_terms} t WHERE t.value IN (SELECT id::text FROM own))
+            SELECT m.id, m.g, m.s, m.p, m.o, m.lit
+            FROM own q
+            JOIN {_terms} t ON t.value = q.id::text
+            JOIN {_quads} m ON m.s = t.id
             """);
         command.Parameters.AddWithValue("p", ids[typePredicate]);
         command.Parameters.AddWithValue("o", ids[typeObject]);
