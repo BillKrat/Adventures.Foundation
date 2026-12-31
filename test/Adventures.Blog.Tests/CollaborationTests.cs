@@ -33,6 +33,7 @@ public sealed class CollaborationTests : IAsyncLifetime
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-017-research.nq"));
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-029-comment-edited.nq"));
         await store.SeedFromFileAsync(Path.Combine(seeds, "seed-030-collaboration-tags.nq"));
+        await store.SeedFromFileAsync(Path.Combine(seeds, "seed-031-collaboration-abandon.nq"));
         var quads = await store.QueryAsync();
 
         var services = new ServiceCollection();
@@ -146,6 +147,56 @@ public sealed class CollaborationTests : IAsyncLifetime
         Assert.Equal(["Beta", "Docs"], Assert.Single(grid.Filters!, f => f.Field == "Tags").Choices);
         Assert.Equal(3, (await presenter.GetGridAsync(new EntityGridQuery())).Rows.Count);
         Assert.Empty((await presenter.GetGridAsync(new EntityGridQuery(Filter: "Tags", FilterValue: "No such tag"))).Rows);
+    }
+
+    [Fact]
+    public async Task AbandoningAReviewPreservesItsPriorStateAndConversation_AndCannotBeBypassedByAuthoring()
+    {
+        var item = await _authoring.CreateAsync("Claude", new CollaborationDraft("Review"));
+        await _bll.SetApprovalAsync(item.Id, PostApproval.ChangesRequested, "Admin");
+        var reply = await _authoring.AddCommentAsync("Claude", item.Id, "Existing reply");
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _bll.AbandonAsync(item.Id, "   "));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _bll.AbandonAsync(item.Id, new string('x', 501)));
+        Assert.True(await _bll.AbandonAsync(item.Id, "  Superseded  "));
+
+        var archived = Assert.Single(await _authoring.ListAllAsync("Claude"));
+        Assert.Equal("Superseded", archived.AbandonReason);
+        Assert.Equal(PostApproval.ChangesRequested, archived.Approval);
+        Assert.Null((await _bll.GetAsync(item.Id))!.GetValue("ApprovedAt"));
+        Assert.Equal(reply.Id, Assert.Single(await _authoring.ListCommentsAsync("Claude", item.Id)).Id);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _bll.SetApprovalAsync(item.Id, PostApproval.Approved, "Admin"));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _authoring.UpdateAsync("Claude", item.Id, new CollaborationDraft(Content: "edit")));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _bll.AbandonAsync(item.Id, "Overwrite"));
+
+        Assert.True(await _bll.ReopenAbandonedAsync(item.Id));
+        var reopened = Assert.Single(await _authoring.ListAllAsync("Claude"));
+        Assert.Null(reopened.AbandonReason);
+        Assert.Equal(PostApproval.ChangesRequested, reopened.Approval);
+    }
+
+    [Fact]
+    public async Task AbandonedResearchUsesItsOwnQueueBeforePaging_AndCannotBeAcceptedUntilReopened()
+    {
+        var active = await _authoring.CreateAsync("Claude", new CollaborationDraft("Active"));
+        var research = await _authoring.CreateAsync("Claude", new CollaborationDraft("Research", Kind: CollaborationKinds.Research));
+        Assert.True(await _bll.AbandonAsync(research.Id, "No longer needed"));
+        var schema = new EntitySchemaOf<CollaborationItem>(SchemaDal.Load(await _services.GetRequiredService<INQuadStore>().QueryAsync(), CollaborationConstants.SchemaIri));
+        var presenter = new CollaborationPresenter(_bll, schema);
+
+        var ordinary = await presenter.GetGridAsync(new EntityGridQuery(PageSize: 1));
+        Assert.Equal(active.Id, Assert.Single(ordinary.Rows).EntityId);
+        Assert.Equal(1, ordinary.Paging!.TotalCount);
+        var archived = await presenter.GetGridAsync(new EntityGridQuery(PageSize: 1, Filter: "Queue", FilterValue: "Abandoned"));
+        Assert.Equal(research.Id, Assert.Single(archived.Rows).EntityId);
+        Assert.Equal("Abandoned", archived.Paging!.FilterValue);
+        Assert.Equal(1, archived.Paging.TotalCount);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _bll.SetStatusAsync(research.Id, ResearchStatus.Accepted));
+
+        Assert.True(await _bll.ReopenAbandonedAsync(research.Id));
+        Assert.Equal(ResearchStatus.Open, (await _bll.GetAsync(research.Id))!.GetValue("Status"));
+        Assert.True(await _bll.SetStatusAsync(research.Id, ResearchStatus.Accepted));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _bll.AbandonAsync(research.Id, "Not an open item"));
     }
 
     [Fact]

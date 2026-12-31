@@ -12,7 +12,7 @@ public sealed class CollaborationWaitingCount(ICollaborationBll items) : IAdminC
 
     public async Task<int> CountAsync(CancellationToken cancellationToken) =>
         (await items.ListAsync(cancellationToken)).Count(item =>
-            item.GetValue("Kind") as string == CollaborationKinds.Developer && item.GetValue("Approval") as string == PostApproval.NeedsReview);
+            item.AbandonReason is null && item.GetValue("Kind") as string == CollaborationKinds.Developer && item.GetValue("Approval") as string == PostApproval.NeedsReview);
 }
 /// <summary>The admin menu entries this library's screens own (R3 of the host reuse review).</summary>
 public static class CollaborationAdminMenu

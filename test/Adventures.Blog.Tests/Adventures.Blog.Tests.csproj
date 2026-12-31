@@ -36,6 +36,7 @@
     <None Include="..\..\src\Adventures.Collaboration\Sql\seed\seed-014-comments.nq" Link="Sql\seed\seed-014-comments.nq" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\Adventures.Collaboration\Sql\seed\seed-029-comment-edited.nq" Link="Sql\seed\seed-029-comment-edited.nq" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\Adventures.Collaboration\Sql\seed\seed-030-collaboration-tags.nq" Link="Sql\seed\seed-030-collaboration-tags.nq" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Adventures.Collaboration\Sql\seed\seed-031-collaboration-abandon.nq" Link="Sql\seed\seed-031-collaboration-abandon.nq" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
