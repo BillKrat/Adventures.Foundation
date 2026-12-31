@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>Runs Adventures.Blog on an existing BlogEngine.NET SQL Server database: data-access layers for posts, pages, categories and tags over the be_* tables. Registering them instead of the N-Quad ones is the whole switch (Data:Mode=Legacy).</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>blog;blogengine;sqlserver</PackageTags>
   </PropertyGroup>

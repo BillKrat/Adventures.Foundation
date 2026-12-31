@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>The tool manifest endpoint: GET /api/tools lists the tools the caller token and the enabled plug-ins allow, GET /api/tools/find picks one for a search key through the replaceable selector.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>tools;webapi;controllers</PackageTags>
   </PropertyGroup>

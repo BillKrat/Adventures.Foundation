@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>Blog feature for Adventures.* applications: posts, pages, categories, tags, media, site settings, slug rules and public content, built on the storage-agnostic Adventures.Entities model.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>blog;posts;pages</PackageTags>
   </PropertyGroup>

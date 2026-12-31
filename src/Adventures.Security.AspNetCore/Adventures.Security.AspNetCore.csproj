@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>ASP.NET Core adapter for Adventures.Security: JWT bearer authentication wired to the shared token settings, scope and role authorization policies and handlers.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>jwt;auth;aspnetcore;security</PackageTags>
   </PropertyGroup>

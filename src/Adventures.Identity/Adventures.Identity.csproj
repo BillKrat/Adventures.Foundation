@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>User login/credential-vault service composing Adventures.Data's generic entity store with Adventures.Security's password hashing and JWT issuance - shared identity foundation for Adventures.* projects.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>identity;login;authentication;users</PackageTags>
   </PropertyGroup>

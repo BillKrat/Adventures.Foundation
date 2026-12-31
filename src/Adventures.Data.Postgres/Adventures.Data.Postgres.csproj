@@ -11,7 +11,7 @@
 	<Version>0.2.2</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>PostgreSQL implementation of the Adventures.Data contracts: tenant/org-scoped entity records (JSONB) and triples, through Npgsql and Dapper.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>postgres;jsonb;multi-tenant;data-access</PackageTags>
   </PropertyGroup>

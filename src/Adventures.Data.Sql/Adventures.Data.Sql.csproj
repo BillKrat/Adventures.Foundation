@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>SQL Server implementation of the Adventures.Data SQL executor contract (Microsoft.Data.SqlClient and Dapper), plus a reachability probe. Used to run on an existing SQL Server database such as a BlogEngine.NET installation.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>sqlserver;data-access</PackageTags>
   </PropertyGroup>

@@ -11,7 +11,7 @@
     <Version>0.1.0</Version>
     <Authors>Adventures On The Edge</Authors>
     <Description>Reusable ASP.NET Core controller base classes for the Adventures.Entities CRUDL engine - the generic action bodies a new app's controllers call into, so spinning up CRUDL for a schema-driven entity is a small, concrete, attribute-decorated subclass rather than hand-written plumbing.</Description>
-    <PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
     <PackageTags>webapi;controllers;entities;crudl</PackageTags>
   </PropertyGroup>

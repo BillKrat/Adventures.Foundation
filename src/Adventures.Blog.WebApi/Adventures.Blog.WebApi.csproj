@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>ASP.NET Core controllers for Adventures.Blog: posts, pages, categories, tags, media, site settings, the public read side and the drafts-only authoring surface. Any host that references this and calls AddBlog() serves a blog.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>blog;webapi;controllers</PackageTags>
   </PropertyGroup>

@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>The tool seam for Adventures.* applications: tools as Microsoft.Extensions.AI AIFunction (a feature declares what it can do), a replaceable selector that walks a chain of responsibility, and a fallback tool that always handles a request.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>tools;extensibility</PackageTags>
   </PropertyGroup>
