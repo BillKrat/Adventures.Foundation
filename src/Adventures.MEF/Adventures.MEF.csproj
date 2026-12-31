@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>The plug-in seam for Adventures.* applications: plug-in definitions that features register, their stored on/off state, and IPlugins to read and switch them. Features register their definitions with AddPlugins; hosts hide menus, refuse endpoints and hide tools of a disabled plug-in.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>plugins;extensibility</PackageTags>
   </PropertyGroup>

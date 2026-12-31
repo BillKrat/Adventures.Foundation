@@ -11,7 +11,7 @@
     <Version>0.1.0</Version>
     <Authors>Adventures On The Edge</Authors>
     <Description>Read-only schema browser routes a site publishes for the schema browser applications: the shape of the data, never the data. Off unless the host switches it on; every route needs the schema.read right.</Description>
-    <PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
     <PackageTags>schema;browser;webapi</PackageTags>
   </PropertyGroup>

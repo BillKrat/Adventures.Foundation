@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>ASP.NET Core controllers for Adventures.Collaboration: collaboration items, conversations and decisions, the drafts-only authoring surface, and the plug-in switches that gate them.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>collaboration;webapi;controllers</PackageTags>
   </PropertyGroup>

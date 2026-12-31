@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>Reusable, schema-driven dynamic entity model (User, generic DynamicEntity, EntitySchema) shared across Adventures.* applications - decoupled from any specific storage engine (Postgres/N-Quads is one adapter, not a dependency).</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>entities;dynamic;schema;rdf</PackageTags>
   </PropertyGroup>

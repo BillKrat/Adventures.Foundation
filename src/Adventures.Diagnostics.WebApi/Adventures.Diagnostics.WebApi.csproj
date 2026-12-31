@@ -11,7 +11,7 @@
 	<Version>0.1.0</Version>
 	<Authors>Adventures On The Edge</Authors>
 	<Description>ASP.NET Core controllers for observability: health (public and detailed), the exception log and its failure kinds, client-reported errors, and correlation-id diagnostics for administrators and machine clients.</Description>
-	<PackageLicenseExpression>BUSL-1.1</PackageLicenseExpression>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
 	<RepositoryUrl>https://github.com/BillKrat/Adventures.Foundation</RepositoryUrl>
 	<PackageTags>diagnostics;health;webapi;controllers</PackageTags>
   </PropertyGroup>
